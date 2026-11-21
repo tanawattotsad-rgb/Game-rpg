@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 
 interface IconProps {
   className?: string;
@@ -141,6 +141,10 @@ export function PixelImage({
   pixelated = true,
 }: PixelImageProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   if (hasError) {
     return (

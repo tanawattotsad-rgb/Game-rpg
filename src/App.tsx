@@ -1,18 +1,47 @@
-import {useEffect, useState} from 'react';
-import {CharacterCreatedView} from './components/CharacterCreatedView';
+import {lazy, Suspense, useEffect, useState} from 'react';
 import {CharacterRosterSection} from './components/CharacterRosterSection';
-import {CharacterSelectionView} from './components/CharacterSelectionView';
 import {Footer} from './components/Footer';
 import {GameSystemsSection} from './components/GameSystemsSection';
 import {HeroSection} from './components/HeroSection';
 import {Navbar} from './components/Navbar';
 import {OrientationBanner} from './components/OrientationBanner';
 import {RoadmapPhaseSection} from './components/RoadmapPhaseSection';
-import {LearningHubView} from './components/learning/LearningHubView';
-import {QuestBoardView} from './components/quest/QuestBoardView';
-import {InventoryEquipmentView} from './components/inventory/InventoryEquipmentView';
-import {ShopView} from './components/shop/ShopView';
-import {GameWorld} from './components/world/GameWorld';
+
+const CharacterCreatedView = lazy(() =>
+  import('./components/CharacterCreatedView').then((m) => ({
+    default: m.CharacterCreatedView,
+  })),
+);
+const CharacterSelectionView = lazy(() =>
+  import('./components/CharacterSelectionView').then((m) => ({
+    default: m.CharacterSelectionView,
+  })),
+);
+const LearningHubView = lazy(() =>
+  import('./components/learning/LearningHubView').then((m) => ({
+    default: m.LearningHubView,
+  })),
+);
+const QuestBoardView = lazy(() =>
+  import('./components/quest/QuestBoardView').then((m) => ({
+    default: m.QuestBoardView,
+  })),
+);
+const InventoryEquipmentView = lazy(() =>
+  import('./components/inventory/InventoryEquipmentView').then((m) => ({
+    default: m.InventoryEquipmentView,
+  })),
+);
+const ShopView = lazy(() =>
+  import('./components/shop/ShopView').then((m) => ({
+    default: m.ShopView,
+  })),
+);
+const GameWorld = lazy(() =>
+  import('./components/world/GameWorld').then((m) => ({
+    default: m.GameWorld,
+  })),
+);
 import type {
   AdventurerProfile,
   AppView,
@@ -240,6 +269,16 @@ export default function App() {
       />
 
       <main className="flex-1">
+        <Suspense
+          fallback={
+            <div className="min-h-[50dvh] flex items-center justify-center p-6">
+              <div className="pixel-frame px-6 py-4 bg-[#12162F] text-center space-y-1.5">
+                <div className="font-pixel text-xs text-[#F5B82E]">LOADING...</div>
+                <div className="text-xs text-[#C8D0F0]">กำลังโหลดฉากผจญภัย EduSpace RPG</div>
+              </div>
+            </div>
+          }
+        >
         {activeView === 'home' && (
           <>
             {savedCharacter && (
@@ -448,6 +487,7 @@ export default function App() {
             onPlayError={() => playErrorSfx(soundEnabled)}
           />
         )}
+        </Suspense>
       </main>
 
       {activeView !== 'pixel-world' &&

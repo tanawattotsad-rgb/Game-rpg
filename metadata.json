@@ -1,0 +1,8 @@
+{
+  "name": "EduSpace RPG",
+  "description": "เว็บไซต์การศึกษาแนว RPG 2D Pixel Art ที่ผสมผสานการเรียนรู้ บทเรียน ภารกิจ ระบบเลเวล และการผจญภัยแฟนตาซี",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

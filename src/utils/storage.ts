@@ -1,0 +1,2292 @@
+import type {
+  AdventurerProfile,
+  AppView,
+  CharacterClassId,
+  EquipmentSlotId,
+  EquippedGearMap,
+  InventorySaveData,
+  InventoryStackEntry,
+  LearningProgressData,
+  NpcId,
+  QuestClaimHistoryItem,
+  QuestInventoryEntry,
+  QuestSaveData,
+  QuizAttemptHistoryItem,
+  QuizResultRecord,
+  QuizSaveData,
+  SavedCharacterRecord,
+  ShopSaveData,
+  ShopTradeResult,
+  ShopTransactionRecord,
+  SubjectId,
+  SubjectQuizDefinition,
+  WorldPositionState,
+  WorldSaveData,
+} from '../types/rpg';
+import {
+  getItemDefinition,
+  getStarterInventoryEntriesForClass,
+  isItemCompatibleWithClass,
+  QUEST_INVENTORY_GRANTS,
+} from '../data/itemData';
+import {
+  createInitialShopStockMap,
+  getItemSellPrice,
+  getShopListing,
+  SHOP_LISTINGS,
+} from '../data/shopData';
+import {LEARNING_SUBJECTS} from '../data/learningData';
+import {evaluateQuestProgress, getQuestById, STARTER_QUESTS} from '../data/questData';
+import {calculateQuizXpReward, SUBJECT_QUIZZES} from '../data/quizData';
+import {
+  computeCharacterProgression,
+  computeEffectiveCharacterStats,
+} from './characterProgression';
+
+const PROFILE_KEY = 'eduspace_rpg_phase1_profile_v1';
+const CHARACTER_KEY = 'eduspace_rpg_character_v2';
+const VIEW_KEY = 'eduspace_rpg_active_view_v2';
+const WORLD_KEY = 'eduspace_rpg_world_v3';
+const WORLD_SAVE_KEY = 'eduspace_rpg_world_save_v1';
+const MINIMAP_KEY = 'eduspace_rpg_minimap_open_v1';
+const SOUND_KEY = 'eduspace_rpg_phase1_sfx_v1';
+const LEARNING_KEY = 'eduspace_rpg_learning_v1';
+const QUIZ_SAVE_KEY = 'eduspace_rpg_quiz_v1';
+const QUEST_SAVE_KEY = 'eduspace_rpg_quest_v1';
+const INVENTORY_SAVE_KEY = 'eduspace_rpg_inventory_v1';
+const SHOP_SAVE_KEY = 'eduspace_rpg_shop_v1';
+
+const VALID_CLASSES: CharacterClassId[] = ['warrior', 'mage', 'archer', 'healer'];
+const VALID_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
+const VALID_NPCS: NpcId[] = ['elder', 'merchant', 'scholar', 'questmaster'];
+const VALID_SUBJECT_IDS: SubjectId[] = [
+  'mathematics',
+  'science',
+  'english',
+  'computer-science',
+];
+
+const DEFAULT_PROFILE: AdventurerProfile = {
+  callsign: '',
+  selectedClass: 'warrior',
+  previewXp: 0,
+  solvedQuestionIds: [],
+  updatedAt: new Date().toISOString(),
+};
+
+export function loadAdventurerProfile(): AdventurerProfile {
+  try {
+    const raw = window.localStorage.getItem(PROFILE_KEY);
+    if (!raw) {
+      return {...DEFAULT_PROFILE};
+    }
+    const parsed = JSON.parse(raw) as Partial<AdventurerProfile>;
+    const selectedClass: CharacterClassId =
+      parsed.selectedClass && VALID_CLASSES.includes(parsed.selectedClass)
+        ? parsed.selectedClass
+        : 'warrior';
+
+    return {
+      callsign: typeof parsed.callsign === 'string' ? parsed.callsign : '',
+      selectedClass,
+      previewXp: typeof parsed.previewXp === 'number' && parsed.previewXp >= 0 ? parsed.previewXp : 0,
+      solvedQuestionIds: Array.isArray(parsed.solvedQuestionIds)
+        ? parsed.solvedQuestionIds.filter((item): item is string => typeof item === 'string')
+        : [],
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return {...DEFAULT_PROFILE};
+  }
+}
+
+export function saveAdventurerProfile(profile: AdventurerProfile): void {
+  try {
+    const next: AdventurerProfile = {
+      ...profile,
+      updatedAt: new Date().toISOString(),
+    };
+    window.localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
+  } catch {
+    // Storage quota or private browsing mode fallback
+  }
+}
+
+export function resetAdventurerProfile(): AdventurerProfile {
+  const fresh: AdventurerProfile = {
+    ...DEFAULT_PROFILE,
+    updatedAt: new Date().toISOString(),
+  };
+  saveAdventurerProfile(fresh);
+  return fresh;
+}
+
+export function loadSavedCharacter(): SavedCharacterRecord | null {
+  try {
+    const raw = window.localStorage.getItem(CHARACTER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedCharacterRecord>;
+    if (
+      !parsed ||
+      typeof parsed.callsign !== 'string' ||
+      !parsed.classId ||
+      !VALID_CLASSES.includes(parsed.classId) ||
+      !parsed.stats
+    ) {
+      return null;
+    }
+
+    return {
+      characterId:
+        typeof parsed.characterId === 'string' ? parsed.characterId : `char-${parsed.classId}`,
+      callsign: parsed.callsign,
+      classId: parsed.classId,
+      englishName: typeof parsed.englishName === 'string' ? parsed.englishName : parsed.classId.toUpperCase(),
+      thaiTitle: typeof parsed.thaiTitle === 'string' ? parsed.thaiTitle : '',
+      level: typeof parsed.level === 'number' && parsed.level >= 1 ? parsed.level : 1,
+      xp: typeof parsed.xp === 'number' && parsed.xp >= 0 ? parsed.xp : 0,
+      stats: {
+        hp: Number(parsed.stats.hp) || 100,
+        mp: Number(parsed.stats.mp) || 80,
+        atk: Number(parsed.stats.atk) || 70,
+        def: Number(parsed.stats.def) || 60,
+      },
+      classSkillName: typeof parsed.classSkillName === 'string' ? parsed.classSkillName : '',
+      confirmedAt:
+        typeof parsed.confirmedAt === 'string' ? parsed.confirmedAt : new Date().toISOString(),
+      readyForWorld: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveConfirmedCharacter(record: SavedCharacterRecord): void {
+  try {
+    window.localStorage.setItem(CHARACTER_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function clearSavedCharacter(): void {
+  try {
+    window.localStorage.removeItem(CHARACTER_KEY);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function loadActiveView(hasSavedCharacter: boolean): AppView {
+  try {
+    const hash = window.location.hash;
+    if (hash === '#character-select') return 'character-select';
+    if (hash === '#character-created' && hasSavedCharacter) return 'character-created';
+    if (hash === '#pixel-world' && hasSavedCharacter) return 'pixel-world';
+    if (hash === '#learning-hub' && hasSavedCharacter) return 'learning-hub';
+    if (hash === '#quest-board' && hasSavedCharacter) return 'quest-board';
+    if (hash === '#inventory' && hasSavedCharacter) return 'inventory';
+    if (hash === '#shop' && hasSavedCharacter) return 'shop';
+
+    const raw = window.localStorage.getItem(VIEW_KEY);
+    if (raw === 'character-select') return 'character-select';
+    if (raw === 'character-created' && hasSavedCharacter) return 'character-created';
+    if (raw === 'pixel-world' && hasSavedCharacter) return 'pixel-world';
+    if (raw === 'learning-hub' && hasSavedCharacter) return 'learning-hub';
+    if (raw === 'quest-board' && hasSavedCharacter) return 'quest-board';
+    if (raw === 'inventory' && hasSavedCharacter) return 'inventory';
+    if (raw === 'shop' && hasSavedCharacter) return 'shop';
+    return 'home';
+  } catch {
+    return 'home';
+  }
+}
+
+export function saveActiveView(view: AppView): void {
+  try {
+    window.localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function sanitizePosition(
+  candidate: unknown,
+  defaultPos: WorldPositionState,
+  validatePos?: (x: number, y: number) => boolean,
+): WorldPositionState {
+  if (!candidate || typeof candidate !== 'object') {
+    return defaultPos;
+  }
+  const raw = candidate as {x?: unknown; y?: unknown; direction?: unknown};
+  const direction =
+    typeof raw.direction === 'string' &&
+    (VALID_DIRECTIONS as readonly string[]).includes(raw.direction)
+      ? (raw.direction as WorldPositionState['direction'])
+      : defaultPos.direction;
+  const x =
+    typeof raw.x === 'number' && Number.isFinite(raw.x) && raw.x >= 0 && raw.x <= 23
+      ? raw.x
+      : defaultPos.x;
+  const y =
+    typeof raw.y === 'number' && Number.isFinite(raw.y) && raw.y >= 0 && raw.y <= 17
+      ? raw.y
+      : defaultPos.y;
+
+  if (validatePos && !validatePos(x, y)) {
+    return defaultPos;
+  }
+  return {x, y, direction};
+}
+
+export function loadWorldPosition(
+  defaultPos: WorldPositionState,
+  validatePos?: (x: number, y: number) => boolean,
+): WorldPositionState {
+  try {
+    const raw = window.localStorage.getItem(WORLD_KEY);
+    if (!raw) return defaultPos;
+    const parsed = JSON.parse(raw) as unknown;
+    return sanitizePosition(parsed, defaultPos, validatePos);
+  } catch {
+    return defaultPos;
+  }
+}
+
+export function saveWorldPosition(pos: WorldPositionState): void {
+  try {
+    window.localStorage.setItem(WORLD_KEY, JSON.stringify(pos));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function createDefaultWorldSave(
+  character: SavedCharacterRecord,
+  defaultPos: WorldPositionState,
+): WorldSaveData {
+  const prog = computeCharacterProgression(character.classId, character.xp);
+  return {
+    version: 1,
+    characterId: character.characterId,
+    callsign: character.callsign,
+    classId: character.classId,
+    level: prog.level,
+    xp: prog.totalXp,
+    hp: prog.maxHp,
+    maxHp: prog.maxHp,
+    mp: prog.maxMp,
+    maxMp: prog.maxMp,
+    position: defaultPos,
+    talkedNpcIds: [],
+    savedAt: new Date().toISOString(),
+    saveMode: 'auto',
+  };
+}
+
+/**
+ * Loads validated WorldSaveData from LocalStorage with full corruption protection.
+ * Never mutates Phase 2 SavedCharacterRecord storage.
+ */
+export function loadWorldSaveState(
+  character: SavedCharacterRecord,
+  defaultPos: WorldPositionState,
+  validatePos?: (x: number, y: number) => boolean,
+): WorldSaveData {
+  const fallbackPos = loadWorldPosition(defaultPos, validatePos);
+  const fallbackSave = createDefaultWorldSave(character, fallbackPos);
+
+  try {
+    const raw = window.localStorage.getItem(WORLD_SAVE_KEY);
+    if (!raw) {
+      return fallbackSave;
+    }
+
+    const parsed = JSON.parse(raw) as Partial<WorldSaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallbackSave;
+    }
+
+    const matchesPhase2Hero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesPhase2Hero) {
+      return createDefaultWorldSave(character, defaultPos);
+    }
+
+    const position = sanitizePosition(parsed.position, fallbackPos, validatePos);
+
+    const talkedNpcIds: NpcId[] = Array.isArray(parsed.talkedNpcIds)
+      ? Array.from(
+          new Set(
+            parsed.talkedNpcIds.filter(
+              (id): id is NpcId => typeof id === 'string' && VALID_NPCS.includes(id as NpcId),
+            ),
+          ),
+        )
+      : [];
+
+    const savedXp =
+      typeof parsed.xp === 'number' &&
+      Number.isFinite(parsed.xp) &&
+      parsed.xp >= 0
+        ? Math.max(character.xp, Math.floor(parsed.xp))
+        : character.xp;
+
+    const prog = computeCharacterProgression(character.classId, savedXp);
+    const effectiveCapHp =
+      typeof parsed.maxHp === 'number' && Number.isFinite(parsed.maxHp) && parsed.maxHp >= prog.maxHp
+        ? Math.floor(parsed.maxHp)
+        : prog.maxHp;
+    const effectiveCapMp =
+      typeof parsed.maxMp === 'number' && Number.isFinite(parsed.maxMp) && parsed.maxMp >= prog.maxMp
+        ? Math.floor(parsed.maxMp)
+        : prog.maxMp;
+
+    const savedHp =
+      matchesPhase2Hero &&
+      typeof parsed.hp === 'number' &&
+      Number.isFinite(parsed.hp) &&
+      parsed.hp >= 1
+        ? Math.min(effectiveCapHp, Math.floor(parsed.hp))
+        : prog.maxHp;
+
+    const savedMp =
+      matchesPhase2Hero &&
+      typeof parsed.mp === 'number' &&
+      Number.isFinite(parsed.mp) &&
+      parsed.mp >= 0
+        ? Math.min(effectiveCapMp, Math.floor(parsed.mp))
+        : prog.maxMp;
+
+    const savedAt =
+      typeof parsed.savedAt === 'string' && !Number.isNaN(Date.parse(parsed.savedAt))
+        ? parsed.savedAt
+        : new Date().toISOString();
+
+    const saveMode = parsed.saveMode === 'manual' ? 'manual' : 'auto';
+
+    return {
+      version: 1,
+      characterId: character.characterId,
+      callsign: character.callsign,
+      classId: character.classId,
+      level: prog.level,
+      xp: prog.totalXp,
+      hp: savedHp,
+      maxHp: effectiveCapHp,
+      mp: savedMp,
+      maxMp: effectiveCapMp,
+      position,
+      talkedNpcIds,
+      savedAt,
+      saveMode,
+    };
+  } catch {
+    return fallbackSave;
+  }
+}
+
+export function saveWorldSaveState(data: WorldSaveData): WorldSaveData {
+  const prog = computeCharacterProgression(data.classId, data.xp);
+  const maxHpCap =
+    Number.isFinite(data.maxHp) && data.maxHp >= prog.maxHp
+      ? Math.floor(data.maxHp)
+      : prog.maxHp;
+  const maxMpCap =
+    Number.isFinite(data.maxMp) && data.maxMp >= prog.maxMp
+      ? Math.floor(data.maxMp)
+      : prog.maxMp;
+  const cleanHp =
+    Number.isFinite(data.hp) && data.hp >= 1
+      ? Math.min(maxHpCap, Math.floor(data.hp))
+      : maxHpCap;
+  const cleanMp =
+    Number.isFinite(data.mp) && data.mp >= 0
+      ? Math.min(maxMpCap, Math.floor(data.mp))
+      : maxMpCap;
+
+  const clean: WorldSaveData = {
+    version: 1,
+    characterId: data.characterId,
+    callsign: data.callsign,
+    classId: data.classId,
+    level: prog.level,
+    xp: prog.totalXp,
+    hp: cleanHp,
+    maxHp: maxHpCap,
+    mp: cleanMp,
+    maxMp: maxMpCap,
+    position: {
+      x: Number.isFinite(data.position.x) ? Math.max(0, Math.min(23, Number(data.position.x.toFixed(3)))) : 9,
+      y: Number.isFinite(data.position.y) ? Math.max(0, Math.min(17, Number(data.position.y.toFixed(3)))) : 9,
+      direction: (VALID_DIRECTIONS as readonly string[]).includes(data.position.direction)
+        ? data.position.direction
+        : 'down',
+    },
+    talkedNpcIds: Array.from(
+      new Set(data.talkedNpcIds.filter((id) => VALID_NPCS.includes(id))),
+    ),
+    savedAt: new Date().toISOString(),
+    saveMode: data.saveMode === 'manual' ? 'manual' : 'auto',
+  };
+
+  try {
+    window.localStorage.setItem(WORLD_SAVE_KEY, JSON.stringify(clean));
+    window.localStorage.setItem(WORLD_KEY, JSON.stringify(clean.position));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+export function loadMiniMapOpen(): boolean {
+  try {
+    const raw = window.localStorage.getItem(MINIMAP_KEY);
+    if (raw === null) return true;
+    return raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function saveMiniMapOpen(isOpen: boolean): void {
+  try {
+    window.localStorage.setItem(MINIMAP_KEY, String(isOpen));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function loadSoundEnabled(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SOUND_KEY);
+    if (raw === null) {
+      return true;
+    }
+    return raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function saveSoundEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SOUND_KEY, String(enabled));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function createDefaultLearningProgress(
+  character: SavedCharacterRecord,
+): LearningProgressData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    completedLessonIds: [],
+    inProgressLessonIds: [],
+    earnedLearningXp: 0,
+    lastSelectedSubjectId: null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function getAllValidLessonIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const subject of LEARNING_SUBJECTS) {
+    for (const lesson of subject.lessons) {
+      ids.add(lesson.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Loads validated Phase 4 Learning Hub & Lesson progress from LocalStorage.
+ * Never overwrites Phase 2 character or Phase 3 world save data.
+ * Resets cleanly if JSON is corrupted or the user switched character/class.
+ */
+export function loadLearningProgress(
+  character: SavedCharacterRecord,
+): LearningProgressData {
+  const fallback = createDefaultLearningProgress(character);
+  const validLessonIds = getAllValidLessonIds();
+
+  try {
+    const raw = window.localStorage.getItem(LEARNING_KEY);
+    if (!raw) return fallback;
+
+    const parsed = JSON.parse(raw) as Partial<LearningProgressData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      return fallback;
+    }
+
+    const completedLessonIds = Array.isArray(parsed.completedLessonIds)
+      ? Array.from(
+          new Set(
+            parsed.completedLessonIds.filter(
+              (id): id is string => typeof id === 'string' && validLessonIds.has(id),
+            ),
+          ),
+        )
+      : [];
+
+    const completedSet = new Set(completedLessonIds);
+
+    const inProgressLessonIds = Array.isArray(parsed.inProgressLessonIds)
+      ? Array.from(
+          new Set(
+            parsed.inProgressLessonIds.filter(
+              (id): id is string =>
+                typeof id === 'string' && validLessonIds.has(id) && !completedSet.has(id),
+            ),
+          ),
+        )
+      : [];
+
+    const earnedLearningXp =
+      typeof parsed.earnedLearningXp === 'number' &&
+      Number.isFinite(parsed.earnedLearningXp) &&
+      parsed.earnedLearningXp >= 0
+        ? Math.floor(parsed.earnedLearningXp)
+        : 0;
+
+    const lastSelectedSubjectId: SubjectId | null =
+      typeof parsed.lastSelectedSubjectId === 'string' &&
+      (VALID_SUBJECT_IDS as readonly string[]).includes(parsed.lastSelectedSubjectId)
+        ? (parsed.lastSelectedSubjectId as SubjectId)
+        : null;
+
+    const updatedAt =
+      typeof parsed.updatedAt === 'string' && !Number.isNaN(Date.parse(parsed.updatedAt))
+        ? parsed.updatedAt
+        : new Date().toISOString();
+
+    return {
+      version: 1,
+      characterId: character.characterId,
+      classId: character.classId,
+      callsign: character.callsign,
+      completedLessonIds,
+      inProgressLessonIds,
+      earnedLearningXp,
+      lastSelectedSubjectId,
+      updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveLearningProgress(
+  data: LearningProgressData,
+): LearningProgressData {
+  const validLessonIds = getAllValidLessonIds();
+  const completedLessonIds = Array.from(
+    new Set(data.completedLessonIds.filter((id) => validLessonIds.has(id))),
+  );
+  const completedSet = new Set(completedLessonIds);
+  const inProgressLessonIds = Array.from(
+    new Set(
+      (data.inProgressLessonIds ?? []).filter(
+        (id) => validLessonIds.has(id) && !completedSet.has(id),
+      ),
+    ),
+  );
+
+  const clean: LearningProgressData = {
+    version: 1,
+    characterId: data.characterId,
+    classId: data.classId,
+    callsign: data.callsign,
+    completedLessonIds,
+    inProgressLessonIds,
+    earnedLearningXp:
+      Number.isFinite(data.earnedLearningXp) && data.earnedLearningXp >= 0
+        ? Math.floor(data.earnedLearningXp)
+        : 0,
+    lastSelectedSubjectId:
+      data.lastSelectedSubjectId && VALID_SUBJECT_IDS.includes(data.lastSelectedSubjectId)
+        ? data.lastSelectedSubjectId
+        : null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    window.localStorage.setItem(LEARNING_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+export function createDefaultQuizSave(
+  character: SavedCharacterRecord,
+): QuizSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    resultsByQuizId: {},
+    claimedExpQuizIds: [],
+    attemptHistory: [],
+    totalQuizXpEarned: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeQuizSave(
+  raw: Partial<QuizSaveData>,
+  character: SavedCharacterRecord,
+): QuizSaveData {
+  const validQuizMap = new Map(SUBJECT_QUIZZES.map((q) => [q.id, q]));
+  const cleanResults: Record<string, QuizResultRecord> = {};
+
+  if (raw.resultsByQuizId && typeof raw.resultsByQuizId === 'object') {
+    for (const [quizId, rec] of Object.entries(raw.resultsByQuizId)) {
+      const quizDef = validQuizMap.get(quizId);
+      if (!quizDef || !rec || typeof rec !== 'object') continue;
+
+      const maxScore = quizDef.questions.length;
+      const latestScore =
+        typeof rec.latestScore === 'number' && Number.isFinite(rec.latestScore)
+          ? Math.min(maxScore, Math.max(0, Math.floor(rec.latestScore)))
+          : 0;
+      const bestScore =
+        typeof rec.bestScore === 'number' && Number.isFinite(rec.bestScore)
+          ? Math.min(maxScore, Math.max(latestScore, Math.floor(rec.bestScore)))
+          : latestScore;
+      const attempts =
+        typeof rec.attempts === 'number' && Number.isFinite(rec.attempts) && rec.attempts >= 1
+          ? Math.floor(rec.attempts)
+          : 1;
+      const xpAwarded =
+        typeof rec.xpAwarded === 'number' && Number.isFinite(rec.xpAwarded)
+          ? Math.min(quizDef.maxXpReward, Math.max(0, Math.floor(rec.xpAwarded)))
+          : 0;
+      const claimedExp = Boolean(rec.claimedExp) && xpAwarded > 0;
+      const latestPercent = maxScore > 0 ? Math.round((latestScore / maxScore) * 100) : 0;
+      const bestPercent = maxScore > 0 ? Math.round((bestScore / maxScore) * 100) : 0;
+
+      cleanResults[quizId] = {
+        quizId,
+        subjectId: quizDef.subjectId,
+        bestScore,
+        latestScore,
+        maxScore,
+        bestPercent,
+        latestPercent,
+        latestCorrectCount: latestScore,
+        latestWrongCount: Math.max(0, maxScore - latestScore),
+        attempts,
+        xpAwarded: claimedExp ? xpAwarded : 0,
+        claimedExp,
+        lastCompletedAt:
+          typeof rec.lastCompletedAt === 'string' &&
+          !Number.isNaN(Date.parse(rec.lastCompletedAt))
+            ? rec.lastCompletedAt
+            : new Date().toISOString(),
+      };
+    }
+  }
+
+  const claimedSet = new Set<string>();
+  if (Array.isArray(raw.claimedExpQuizIds)) {
+    for (const qId of raw.claimedExpQuizIds) {
+      if (typeof qId === 'string' && cleanResults[qId]?.claimedExp) {
+        claimedSet.add(qId);
+      }
+    }
+  }
+  for (const [qId, rec] of Object.entries(cleanResults)) {
+    if (rec.claimedExp && rec.xpAwarded > 0) {
+      claimedSet.add(qId);
+    }
+  }
+  const claimedExpQuizIds = Array.from(claimedSet);
+
+  const cleanHistory: QuizAttemptHistoryItem[] = Array.isArray(raw.attemptHistory)
+    ? raw.attemptHistory
+        .filter((item): item is QuizAttemptHistoryItem => {
+          if (!item || typeof item !== 'object') return false;
+          const quizDef = validQuizMap.get(item.quizId);
+          return (
+            Boolean(quizDef) &&
+            typeof item.attemptId === 'string' &&
+            typeof item.score === 'number' &&
+            Number.isFinite(item.score)
+          );
+        })
+        .slice(0, 30)
+        .map((item) => {
+          const quizDef = validQuizMap.get(item.quizId)!;
+          const maxScore = quizDef.questions.length;
+          const score = Math.min(maxScore, Math.max(0, Math.floor(item.score)));
+          const percent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+          const xpEarnedThisAttempt =
+            typeof item.xpEarnedThisAttempt === 'number' &&
+            Number.isFinite(item.xpEarnedThisAttempt)
+              ? Math.min(quizDef.maxXpReward, Math.max(0, Math.floor(item.xpEarnedThisAttempt)))
+              : 0;
+          return {
+            attemptId: item.attemptId,
+            quizId: item.quizId,
+            subjectId: quizDef.subjectId,
+            score,
+            maxScore,
+            percent,
+            correctCount: score,
+            wrongCount: Math.max(0, maxScore - score),
+            xpEarnedThisAttempt,
+            completedAt:
+              typeof item.completedAt === 'string' &&
+              !Number.isNaN(Date.parse(item.completedAt))
+                ? item.completedAt
+                : new Date().toISOString(),
+          };
+        })
+    : [];
+
+  // Recompute totalQuizXpEarned strictly from unique claimed quiz IDs to prevent tampering
+  const totalQuizXpEarned = claimedExpQuizIds.reduce(
+    (sum, quizId) => sum + (cleanResults[quizId]?.xpAwarded ?? 0),
+    0,
+  );
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    resultsByQuizId: cleanResults,
+    claimedExpQuizIds,
+    attemptHistory: cleanHistory,
+    totalQuizXpEarned,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Loads validated Phase 4.3 Quiz Save data from dedicated LocalStorage key.
+ * Never modifies Phase 2 character, Phase 3 world, or Phase 4.2 lesson data.
+ */
+export function loadQuizSaveState(
+  character: SavedCharacterRecord,
+): QuizSaveData {
+  const fallback = createDefaultQuizSave(character);
+
+  try {
+    const raw = window.localStorage.getItem(QUIZ_SAVE_KEY);
+    if (!raw) return fallback;
+
+    const parsed = JSON.parse(raw) as Partial<QuizSaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      return fallback;
+    }
+
+    return sanitizeQuizSave(parsed, character);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveQuizSaveState(
+  data: QuizSaveData,
+  character: SavedCharacterRecord,
+): QuizSaveData {
+  const clean = sanitizeQuizSave(
+    {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    },
+    character,
+  );
+
+  try {
+    window.localStorage.setItem(QUIZ_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+/**
+ * Records a completed quiz attempt and enforces one-time EXP payout per quizId.
+ */
+export function recordQuizAttemptAndSave(
+  character: SavedCharacterRecord,
+  currentSave: QuizSaveData,
+  quiz: SubjectQuizDefinition,
+  correctCount: number,
+): {
+  nextSave: QuizSaveData;
+  attempt: QuizAttemptHistoryItem;
+  xpEarnedThisAttempt: number;
+  alreadyClaimedBefore: boolean;
+} {
+  const maxScore = quiz.questions.length;
+  const clampedScore = Math.min(maxScore, Math.max(0, Math.floor(correctCount)));
+  const wrongCount = Math.max(0, maxScore - clampedScore);
+  const percent = maxScore > 0 ? Math.round((clampedScore / maxScore) * 100) : 0;
+  const nowIso = new Date().toISOString();
+
+  const existingRecord = currentSave.resultsByQuizId[quiz.id];
+  const alreadyClaimedBefore =
+    currentSave.claimedExpQuizIds.includes(quiz.id) || Boolean(existingRecord?.claimedExp);
+
+  const potentialXp = calculateQuizXpReward(quiz, clampedScore);
+  const xpEarnedThisAttempt = alreadyClaimedBefore ? 0 : potentialXp;
+  const finalClaimedExp = alreadyClaimedBefore || xpEarnedThisAttempt > 0;
+  const finalXpAwardedForQuiz = alreadyClaimedBefore
+    ? existingRecord?.xpAwarded ?? 0
+    : xpEarnedThisAttempt;
+
+  const updatedRecord: QuizResultRecord = {
+    quizId: quiz.id,
+    subjectId: quiz.subjectId,
+    bestScore: Math.max(existingRecord?.bestScore ?? 0, clampedScore),
+    latestScore: clampedScore,
+    maxScore,
+    bestPercent: Math.max(existingRecord?.bestPercent ?? 0, percent),
+    latestPercent: percent,
+    latestCorrectCount: clampedScore,
+    latestWrongCount: wrongCount,
+    attempts: (existingRecord?.attempts ?? 0) + 1,
+    xpAwarded: finalXpAwardedForQuiz,
+    claimedExp: finalClaimedExp,
+    lastCompletedAt: nowIso,
+  };
+
+  const attempt: QuizAttemptHistoryItem = {
+    attemptId: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    quizId: quiz.id,
+    subjectId: quiz.subjectId,
+    score: clampedScore,
+    maxScore,
+    percent,
+    correctCount: clampedScore,
+    wrongCount,
+    xpEarnedThisAttempt,
+    completedAt: nowIso,
+  };
+
+  const nextClaimedIds = finalClaimedExp
+    ? Array.from(new Set([...currentSave.claimedExpQuizIds, quiz.id]))
+    : currentSave.claimedExpQuizIds;
+
+  const nextSave = saveQuizSaveState(
+    {
+      ...currentSave,
+      resultsByQuizId: {
+        ...currentSave.resultsByQuizId,
+        [quiz.id]: updatedRecord,
+      },
+      claimedExpQuizIds: nextClaimedIds,
+      attemptHistory: [attempt, ...currentSave.attemptHistory].slice(0, 30),
+    },
+    character,
+  );
+
+  return {
+    nextSave,
+    attempt,
+    xpEarnedThisAttempt,
+    alreadyClaimedBefore,
+  };
+}
+
+export function createDefaultQuestSave(
+  character: SavedCharacterRecord,
+): QuestSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    activeQuestIds: [],
+    claimedQuestIds: [],
+    goldCoins: 0,
+    inventoryItems: [],
+    rewardHistory: [],
+    visitedZones: ['ลานกลางหมู่บ้านเริ่มต้น'],
+    totalQuestXpEarned: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeQuestSave(
+  raw: Partial<QuestSaveData>,
+  character: SavedCharacterRecord,
+): QuestSaveData {
+  const validQuestMap = new Map(STARTER_QUESTS.map((q) => [q.id, q]));
+
+  const claimedQuestIds = Array.isArray(raw.claimedQuestIds)
+    ? Array.from(
+        new Set(
+          raw.claimedQuestIds.filter(
+            (id): id is string => typeof id === 'string' && validQuestMap.has(id),
+          ),
+        ),
+      )
+    : [];
+
+  const activeQuestSet = new Set<string>(claimedQuestIds);
+  if (Array.isArray(raw.activeQuestIds)) {
+    for (const id of raw.activeQuestIds) {
+      if (typeof id === 'string' && validQuestMap.has(id)) {
+        activeQuestSet.add(id);
+      }
+    }
+  }
+  const activeQuestIds = Array.from(activeQuestSet);
+
+  // Recompute totalQuestXpEarned strictly from unique claimed quest IDs to guarantee anti-duplication
+  const totalQuestXpEarned = claimedQuestIds.reduce(
+    (sum, questId) => sum + (validQuestMap.get(questId)?.rewards.xp ?? 0),
+    0,
+  );
+
+  // Recompute goldCoins safely (>= minimum earned from claimed quests, capped cleanly)
+  const expectedGoldFromQuests = claimedQuestIds.reduce(
+    (sum, questId) => sum + (validQuestMap.get(questId)?.rewards.gold ?? 0),
+    0,
+  );
+  const goldCoins =
+    typeof raw.goldCoins === 'number' &&
+    Number.isFinite(raw.goldCoins) &&
+    raw.goldCoins >= 0
+      ? Math.max(expectedGoldFromQuests, Math.floor(raw.goldCoins))
+      : expectedGoldFromQuests;
+
+  // Rebuild/sanitize inventory items deterministically from claimed quests so items match claimed quests
+  const existingInvById = new Map<string, QuestInventoryEntry>();
+  if (Array.isArray(raw.inventoryItems)) {
+    for (const entry of raw.inventoryItems) {
+      if (entry && typeof entry === 'object' && entry.item && typeof entry.item.id === 'string') {
+        existingInvById.set(entry.item.id, entry);
+      }
+    }
+  }
+
+  const inventoryItems: QuestInventoryEntry[] = claimedQuestIds.map((questId) => {
+    const quest = validQuestMap.get(questId)!;
+    const prev = existingInvById.get(quest.rewards.item.id);
+    return {
+      item: quest.rewards.item,
+      quantity: 1,
+      acquiredFromQuestId: questId,
+      acquiredAt:
+        prev && typeof prev.acquiredAt === 'string' && !Number.isNaN(Date.parse(prev.acquiredAt))
+          ? prev.acquiredAt
+          : new Date().toISOString(),
+    };
+  });
+
+  const rewardHistory: QuestClaimHistoryItem[] = Array.isArray(raw.rewardHistory)
+    ? raw.rewardHistory
+        .filter((item): item is QuestClaimHistoryItem => {
+          if (!item || typeof item !== 'object') return false;
+          return (
+            typeof item.claimId === 'string' &&
+            typeof item.questId === 'string' &&
+            validQuestMap.has(item.questId) &&
+            claimedQuestIds.includes(item.questId)
+          );
+        })
+        .slice(0, 40)
+    : [];
+
+  const visitedZones = Array.isArray(raw.visitedZones)
+    ? Array.from(
+        new Set(
+          ['ลานกลางหมู่บ้านเริ่มต้น', ...raw.visitedZones].filter(
+            (z): z is string => typeof z === 'string' && z.trim().length > 0,
+          ),
+        ),
+      )
+    : ['ลานกลางหมู่บ้านเริ่มต้น'];
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    activeQuestIds,
+    claimedQuestIds,
+    goldCoins,
+    inventoryItems,
+    rewardHistory,
+    visitedZones,
+    totalQuestXpEarned,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Loads validated Phase 4.4 Quest Save data from dedicated LocalStorage key.
+ * Never overwrites Phase 2 character, Phase 3 world, Phase 4.2 lesson, or Phase 4.3 quiz saves.
+ */
+export function loadQuestSaveState(
+  character: SavedCharacterRecord,
+): QuestSaveData {
+  const fallback = createDefaultQuestSave(character);
+
+  try {
+    const raw = window.localStorage.getItem(QUEST_SAVE_KEY);
+    if (!raw) return fallback;
+
+    const parsed = JSON.parse(raw) as Partial<QuestSaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      return fallback;
+    }
+
+    return sanitizeQuestSave(parsed, character);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveQuestSaveState(
+  data: QuestSaveData,
+  character: SavedCharacterRecord,
+): QuestSaveData {
+  const clean = sanitizeQuestSave(
+    {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    },
+    character,
+  );
+
+  try {
+    window.localStorage.setItem(QUEST_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+export function acceptQuestAndSave(
+  character: SavedCharacterRecord,
+  currentSave: QuestSaveData,
+  questId: string,
+): {
+  nextSave: QuestSaveData;
+  acceptedNow: boolean;
+} {
+  const quest = getQuestById(questId);
+  if (!quest) {
+    return {nextSave: currentSave, acceptedNow: false};
+  }
+  if (
+    currentSave.activeQuestIds.includes(questId) ||
+    currentSave.claimedQuestIds.includes(questId)
+  ) {
+    return {nextSave: currentSave, acceptedNow: false};
+  }
+
+  const nextSave = saveQuestSaveState(
+    {
+      ...currentSave,
+      activeQuestIds: [...currentSave.activeQuestIds, questId],
+    },
+    character,
+  );
+  return {nextSave, acceptedNow: true};
+}
+
+export function recordVisitedZoneAndSave(
+  character: SavedCharacterRecord,
+  currentSave: QuestSaveData,
+  zoneLabel: string,
+): QuestSaveData {
+  if (!zoneLabel || currentSave.visitedZones.includes(zoneLabel)) {
+    return currentSave;
+  }
+  return saveQuestSaveState(
+    {
+      ...currentSave,
+      visitedZones: [...currentSave.visitedZones, zoneLabel],
+    },
+    character,
+  );
+}
+
+/**
+ * Verifies real completion conditions and enforces strictly 1-time reward claim per questId.
+ */
+export function claimQuestRewardAndSave(
+  character: SavedCharacterRecord,
+  currentSave: QuestSaveData,
+  questId: string,
+  learningProgress: LearningProgressData,
+  quizSave: QuizSaveData,
+  worldSave: WorldSaveData,
+): {
+  nextSave: QuestSaveData;
+  claimedNow: boolean;
+  reason?: 'not_found' | 'already_claimed' | 'not_accepted' | 'condition_not_met';
+  xpEarned: number;
+  goldEarned: number;
+  itemNameThai?: string;
+} {
+  const quest = getQuestById(questId);
+  if (!quest) {
+    return {
+      nextSave: currentSave,
+      claimedNow: false,
+      reason: 'not_found',
+      xpEarned: 0,
+      goldEarned: 0,
+    };
+  }
+
+  if (currentSave.claimedQuestIds.includes(quest.id)) {
+    return {
+      nextSave: currentSave,
+      claimedNow: false,
+      reason: 'already_claimed',
+      xpEarned: 0,
+      goldEarned: 0,
+    };
+  }
+
+  if (!currentSave.activeQuestIds.includes(quest.id)) {
+    return {
+      nextSave: currentSave,
+      claimedNow: false,
+      reason: 'not_accepted',
+      xpEarned: 0,
+      goldEarned: 0,
+    };
+  }
+
+  const evaluation = evaluateQuestProgress(
+    quest,
+    currentSave,
+    learningProgress,
+    quizSave,
+    worldSave,
+  );
+
+  if (!evaluation.isConditionMet) {
+    return {
+      nextSave: currentSave,
+      claimedNow: false,
+      reason: 'condition_not_met',
+      xpEarned: 0,
+      goldEarned: 0,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const claimRecord: QuestClaimHistoryItem = {
+    claimId: `claim-${quest.id}-${Date.now()}`,
+    questId: quest.id,
+    questTitleThai: quest.titleThai,
+    questType: quest.type,
+    xpEarned: quest.rewards.xp,
+    goldEarned: quest.rewards.gold,
+    itemId: quest.rewards.item.id,
+    itemNameThai: quest.rewards.item.nameThai,
+    claimedAt: nowIso,
+  };
+
+  const nextSave = saveQuestSaveState(
+    {
+      ...currentSave,
+      claimedQuestIds: [...currentSave.claimedQuestIds, quest.id],
+      goldCoins: currentSave.goldCoins + quest.rewards.gold,
+      inventoryItems: [
+        ...currentSave.inventoryItems,
+        {
+          item: quest.rewards.item,
+          quantity: 1,
+          acquiredFromQuestId: quest.id,
+          acquiredAt: nowIso,
+        },
+      ],
+      rewardHistory: [claimRecord, ...currentSave.rewardHistory].slice(0, 40),
+    },
+    character,
+  );
+
+  return {
+    nextSave,
+    claimedNow: true,
+    xpEarned: quest.rewards.xp,
+    goldEarned: quest.rewards.gold,
+    itemNameThai: quest.rewards.item.nameThai,
+  };
+}
+
+const EMPTY_EQUIPPED_GEAR: EquippedGearMap = {
+  weapon: null,
+  helmet: null,
+  armor: null,
+  boots: null,
+  accessory: null,
+};
+
+const ALL_SLOTS: EquipmentSlotId[] = [
+  'weapon',
+  'helmet',
+  'armor',
+  'boots',
+  'accessory',
+];
+
+function mergeInventoryStacks(
+  entries: InventoryStackEntry[],
+): InventoryStackEntry[] {
+  const map = new Map<string, InventoryStackEntry>();
+  for (const entry of entries) {
+    if (!entry || typeof entry.itemId !== 'string') continue;
+    const def = getItemDefinition(entry.itemId);
+    if (!def) continue;
+    const qty =
+      typeof entry.quantity === 'number' && Number.isFinite(entry.quantity)
+        ? Math.floor(entry.quantity)
+        : 0;
+    if (qty <= 0) continue;
+
+    const existing = map.get(def.id);
+    if (existing) {
+      map.set(def.id, {
+        ...existing,
+        quantity: def.stackable ? existing.quantity + qty : 1,
+      });
+    } else {
+      map.set(def.id, {
+        itemId: def.id,
+        quantity: def.stackable ? qty : 1,
+        source:
+          entry.source === 'quest' || entry.source === 'shop' || entry.source === 'system'
+            ? entry.source
+            : 'starter',
+        acquiredAt:
+          typeof entry.acquiredAt === 'string' && !Number.isNaN(Date.parse(entry.acquiredAt))
+            ? entry.acquiredAt
+            : new Date().toISOString(),
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+export function createDefaultInventorySave(
+  character: SavedCharacterRecord,
+  totalXp: number = character.xp,
+): InventorySaveData {
+  const nowIso = new Date().toISOString();
+  const starterEntries: InventoryStackEntry[] = getStarterInventoryEntriesForClass(
+    character.classId,
+  ).map((entry) => ({
+    itemId: entry.itemId,
+    quantity: entry.quantity,
+    source: 'starter',
+    acquiredAt: nowIso,
+  }));
+
+  const equipped: EquippedGearMap = {...EMPTY_EQUIPPED_GEAR};
+  const effective = computeEffectiveCharacterStats(
+    character.classId,
+    totalXp,
+    equipped,
+  );
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    items: mergeInventoryStacks(starterEntries),
+    equipped,
+    grantedQuestRewardIds: [],
+    computedTotals: effective.totals,
+    updatedAt: nowIso,
+  };
+}
+
+function sanitizeInventorySave(
+  raw: Partial<InventorySaveData>,
+  character: SavedCharacterRecord,
+  totalXp: number,
+): InventorySaveData {
+  const cleanItems = Array.isArray(raw.items)
+    ? mergeInventoryStacks(raw.items)
+    : createDefaultInventorySave(character, totalXp).items;
+
+  const ownedIds = new Set(cleanItems.map((i) => i.itemId));
+  const usedItemIds = new Set<string>();
+  const cleanEquipped: EquippedGearMap = {...EMPTY_EQUIPPED_GEAR};
+
+  if (raw.equipped && typeof raw.equipped === 'object') {
+    for (const slot of ALL_SLOTS) {
+      const candidateId = raw.equipped[slot];
+      if (typeof candidateId !== 'string' || !ownedIds.has(candidateId)) continue;
+      if (usedItemIds.has(candidateId)) continue;
+      const item = getItemDefinition(candidateId);
+      if (!item || item.equipSlot !== slot) continue;
+      if (!isItemCompatibleWithClass(item, character.classId)) continue;
+
+      cleanEquipped[slot] = candidateId;
+      usedItemIds.add(candidateId);
+    }
+  }
+
+  const validQuestSet = new Set(STARTER_QUESTS.map((q) => q.id));
+  const grantedQuestRewardIds = Array.isArray(raw.grantedQuestRewardIds)
+    ? Array.from(
+        new Set(
+          raw.grantedQuestRewardIds.filter(
+            (id): id is string => typeof id === 'string' && validQuestSet.has(id),
+          ),
+        ),
+      )
+    : [];
+
+  // Recompute base + equipped bonuses deterministically on every load/save
+  const effective = computeEffectiveCharacterStats(
+    character.classId,
+    totalXp,
+    cleanEquipped,
+  );
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    items: cleanItems,
+    equipped: cleanEquipped,
+    grantedQuestRewardIds,
+    computedTotals: effective.totals,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Loads validated Phase 4.5 Inventory & Equipment save from dedicated LocalStorage key.
+ * Never mutates Phase 2 character, Phase 3 world, or Phase 4.1-4.4 saves.
+ */
+export function loadInventorySaveState(
+  character: SavedCharacterRecord,
+  totalXp: number = character.xp,
+): InventorySaveData {
+  const fallback = createDefaultInventorySave(character, totalXp);
+
+  try {
+    const raw = window.localStorage.getItem(INVENTORY_SAVE_KEY);
+    if (!raw) {
+      saveInventorySaveState(fallback, character, totalXp);
+      return fallback;
+    }
+
+    const parsed = JSON.parse(raw) as Partial<InventorySaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      saveInventorySaveState(fallback, character, totalXp);
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      saveInventorySaveState(fallback, character, totalXp);
+      return fallback;
+    }
+
+    return sanitizeInventorySave(parsed, character, totalXp);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveInventorySaveState(
+  data: InventorySaveData,
+  character: SavedCharacterRecord,
+  totalXp: number = character.xp,
+): InventorySaveData {
+  const clean = sanitizeInventorySave(
+    {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    },
+    character,
+    totalXp,
+  );
+
+  try {
+    window.localStorage.setItem(INVENTORY_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+export function addInventoryItemAndSave(
+  character: SavedCharacterRecord,
+  currentInventory: InventorySaveData,
+  itemId: string,
+  quantity: number,
+  source: 'starter' | 'quest' | 'shop' | 'system' = 'system',
+  totalXp: number = character.xp,
+): InventorySaveData {
+  const def = getItemDefinition(itemId);
+  if (!def || !Number.isFinite(quantity) || quantity <= 0) {
+    return currentInventory;
+  }
+  const nowIso = new Date().toISOString();
+  const nextItems = mergeInventoryStacks([
+    ...currentInventory.items,
+    {itemId: def.id, quantity: Math.floor(quantity), source, acquiredAt: nowIso},
+  ]);
+
+  return saveInventorySaveState(
+    {...currentInventory, items: nextItems},
+    character,
+    totalXp,
+  );
+}
+
+export function removeInventoryItemAndSave(
+  character: SavedCharacterRecord,
+  currentInventory: InventorySaveData,
+  itemId: string,
+  quantity: number,
+  totalXp: number = character.xp,
+): InventorySaveData {
+  if (!Number.isFinite(quantity) || quantity <= 0) return currentInventory;
+  const decrement = Math.floor(quantity);
+
+  const nextItems: InventoryStackEntry[] = [];
+  let removedAll = false;
+  for (const entry of currentInventory.items) {
+    if (entry.itemId !== itemId) {
+      nextItems.push(entry);
+      continue;
+    }
+    const remaining = entry.quantity - decrement;
+    if (remaining > 0) {
+      nextItems.push({...entry, quantity: remaining});
+    } else {
+      removedAll = true;
+    }
+  }
+
+  const nextEquipped = {...currentInventory.equipped};
+  if (removedAll) {
+    for (const slot of ALL_SLOTS) {
+      if (nextEquipped[slot] === itemId) {
+        nextEquipped[slot] = null;
+      }
+    }
+  }
+
+  return saveInventorySaveState(
+    {...currentInventory, items: nextItems, equipped: nextEquipped},
+    character,
+    totalXp,
+  );
+}
+
+/**
+ * Syncs newly claimed Phase 4.4 Quest Rewards into Inventory once and only once per questId.
+ */
+export function syncQuestRewardsToInventory(
+  character: SavedCharacterRecord,
+  currentInventory: InventorySaveData,
+  questSave: QuestSaveData,
+  totalXp: number = character.xp,
+): {
+  nextInventory: InventorySaveData;
+  newlySyncedItemNames: string[];
+} {
+  const pendingQuestIds = questSave.claimedQuestIds.filter(
+    (qId) => !currentInventory.grantedQuestRewardIds.includes(qId),
+  );
+
+  if (pendingQuestIds.length === 0) {
+    return {nextInventory: currentInventory, newlySyncedItemNames: []};
+  }
+
+  const nowIso = new Date().toISOString();
+  const additions: InventoryStackEntry[] = [];
+  const newlySyncedItemNames: string[] = [];
+
+  for (const qId of pendingQuestIds) {
+    const grants = QUEST_INVENTORY_GRANTS[qId];
+    if (!grants) continue;
+    for (const grant of grants) {
+      const def = getItemDefinition(grant.itemId);
+      if (!def) continue;
+      additions.push({
+        itemId: def.id,
+        quantity: grant.quantity,
+        source: 'quest',
+        acquiredAt: nowIso,
+      });
+      newlySyncedItemNames.push(
+        grant.quantity > 1 ? `${def.nameThai} x${grant.quantity}` : def.nameThai,
+      );
+    }
+  }
+
+  const nextInventory = saveInventorySaveState(
+    {
+      ...currentInventory,
+      items: mergeInventoryStacks([...currentInventory.items, ...additions]),
+      grantedQuestRewardIds: Array.from(
+        new Set([...currentInventory.grantedQuestRewardIds, ...pendingQuestIds]),
+      ),
+    },
+    character,
+    totalXp,
+  );
+
+  return {nextInventory, newlySyncedItemNames};
+}
+
+export function equipInventoryItemAndSave(
+  character: SavedCharacterRecord,
+  currentInventory: InventorySaveData,
+  itemId: string,
+  totalXp: number = character.xp,
+): {
+  ok: boolean;
+  nextInventory: InventorySaveData;
+  message: string;
+} {
+  const item = getItemDefinition(itemId);
+  if (!item) {
+    return {ok: false, nextInventory: currentInventory, message: 'ไม่พบข้อมูลไอเทมนี้'};
+  }
+
+  const owned = currentInventory.items.find((entry) => entry.itemId === itemId);
+  if (!owned || owned.quantity <= 0) {
+    return {ok: false, nextInventory: currentInventory, message: 'คุณไม่มีไอเทมนี้ในกระเป๋า'};
+  }
+
+  if (!item.equipSlot) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      message: `"${item.nameThai}" ไม่ใช่อุปกรณ์สวมใส่`,
+    };
+  }
+
+  if (!isItemCompatibleWithClass(item, character.classId)) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      message: `อาชีพ ${character.englishName} ไม่สามารถสวมใส่ "${item.nameThai}" ได้`,
+    };
+  }
+
+  if (currentInventory.equipped[item.equipSlot] === item.id) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      message: `"${item.nameThai}" กำลังสวมใส่อยู่แล้ว`,
+    };
+  }
+
+  const nextInventory = saveInventorySaveState(
+    {
+      ...currentInventory,
+      equipped: {
+        ...currentInventory.equipped,
+        [item.equipSlot]: item.id,
+      },
+    },
+    character,
+    totalXp,
+  );
+
+  return {
+    ok: true,
+    nextInventory,
+    message: `สวมใส่ "${item.nameThai}" ในช่อง ${item.equipSlot.toUpperCase()} สำเร็จ`,
+  };
+}
+
+export function unequipSlotAndSave(
+  character: SavedCharacterRecord,
+  currentInventory: InventorySaveData,
+  slot: EquipmentSlotId,
+  totalXp: number = character.xp,
+): {
+  ok: boolean;
+  nextInventory: InventorySaveData;
+  message: string;
+} {
+  const equippedId = currentInventory.equipped[slot];
+  if (!equippedId) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      message: 'ช่องนี้ไม่มีอุปกรณ์ที่สวมใส่อยู่',
+    };
+  }
+
+  const item = getItemDefinition(equippedId);
+  const nextInventory = saveInventorySaveState(
+    {
+      ...currentInventory,
+      equipped: {
+        ...currentInventory.equipped,
+        [slot]: null,
+      },
+    },
+    character,
+    totalXp,
+  );
+
+  return {
+    ok: true,
+    nextInventory,
+    message: `ถอด "${item?.nameThai ?? equippedId}" เรียบร้อยแล้ว`,
+  };
+}
+
+export function useConsumableItemAndSave(
+  character: SavedCharacterRecord,
+  currentInventory: InventorySaveData,
+  itemId: string,
+  currentHp: number,
+  currentMp: number,
+  maxHp: number,
+  maxMp: number,
+  totalXp: number = character.xp,
+): {
+  ok: boolean;
+  nextInventory: InventorySaveData;
+  nextHp: number;
+  nextMp: number;
+  message: string;
+} {
+  const item = getItemDefinition(itemId);
+  if (!item || (item.category !== 'hp_potion' && item.category !== 'mp_potion')) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      nextHp: currentHp,
+      nextMp: currentMp,
+      message: 'ไอเทมนี้ไม่สามารถกดใช้งานฟื้นฟูได้',
+    };
+  }
+
+  const owned = currentInventory.items.find((entry) => entry.itemId === itemId);
+  if (!owned || owned.quantity <= 0) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      nextHp: currentHp,
+      nextMp: currentMp,
+      message: `ไม่มี "${item.nameThai}" เหลือในกระเป๋า`,
+    };
+  }
+
+  if (item.category === 'hp_potion') {
+    if (currentHp >= maxHp) {
+      return {
+        ok: false,
+        nextInventory: currentInventory,
+        nextHp: currentHp,
+        nextMp: currentMp,
+        message: 'HP เต็มอยู่แล้ว ไม่สามารถใช้ HP Potion ได้',
+      };
+    }
+    const heal = item.restoreAmount?.hp ?? 0;
+    const nextHp = Math.min(maxHp, currentHp + heal);
+    const gained = nextHp - currentHp;
+    const nextInventory = removeInventoryItemAndSave(
+      character,
+      currentInventory,
+      item.id,
+      1,
+      totalXp,
+    );
+    return {
+      ok: true,
+      nextInventory,
+      nextHp,
+      nextMp: currentMp,
+      message: `ใช้ "${item.nameThai}" ฟื้นฟู +${gained} HP (${currentHp} → ${nextHp})`,
+    };
+  }
+
+  // mp_potion
+  if (currentMp >= maxMp) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      nextHp: currentHp,
+      nextMp: currentMp,
+      message: 'MP เต็มอยู่แล้ว ไม่สามารถใช้ MP Potion ได้',
+    };
+  }
+  const mana = item.restoreAmount?.mp ?? 0;
+  const nextMp = Math.min(maxMp, currentMp + mana);
+  const gained = nextMp - currentMp;
+  const nextInventory = removeInventoryItemAndSave(
+    character,
+    currentInventory,
+    item.id,
+    1,
+    totalXp,
+  );
+  return {
+    ok: true,
+    nextInventory,
+    nextHp: currentHp,
+    nextMp,
+    message: `ใช้ "${item.nameThai}" ฟื้นฟู +${gained} MP (${currentMp} → ${nextMp})`,
+  };
+}
+
+export function createDefaultShopSave(
+  character: SavedCharacterRecord,
+): ShopSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    stockByItemId: createInitialShopStockMap(),
+    transactions: [],
+    processedTxIds: [],
+    totalGoldSpentOnPurchases: 0,
+    totalGoldEarnedFromSales: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeShopSave(
+  raw: Partial<ShopSaveData>,
+  character: SavedCharacterRecord,
+): ShopSaveData {
+  const defaultStock = createInitialShopStockMap();
+  const cleanStock: Record<string, number> = {};
+
+  for (const listing of SHOP_LISTINGS) {
+    const candidate =
+      raw.stockByItemId && typeof raw.stockByItemId === 'object'
+        ? raw.stockByItemId[listing.itemId]
+        : undefined;
+    cleanStock[listing.itemId] =
+      typeof candidate === 'number' && Number.isFinite(candidate)
+        ? Math.max(0, Math.min(listing.maxStock, Math.floor(candidate)))
+        : defaultStock[listing.itemId];
+  }
+
+  const seenClientTx = new Set<string>();
+  const cleanTransactions: ShopTransactionRecord[] = Array.isArray(raw.transactions)
+    ? raw.transactions
+        .filter((tx): tx is ShopTransactionRecord => {
+          if (!tx || typeof tx !== 'object') return false;
+          if (typeof tx.clientTxId !== 'string' || !tx.clientTxId.trim()) return false;
+          if (seenClientTx.has(tx.clientTxId)) return false;
+          if (tx.type !== 'buy' && tx.type !== 'sell') return false;
+          const itemDef = getItemDefinition(tx.itemId);
+          if (!itemDef) return false;
+          if (
+            typeof tx.quantity !== 'number' ||
+            !Number.isFinite(tx.quantity) ||
+            tx.quantity <= 0
+          ) {
+            return false;
+          }
+          if (
+            typeof tx.unitPrice !== 'number' ||
+            !Number.isFinite(tx.unitPrice) ||
+            tx.unitPrice <= 0
+          ) {
+            return false;
+          }
+          seenClientTx.add(tx.clientTxId);
+          return true;
+        })
+        .slice(0, 300)
+        .map((tx) => {
+          const itemDef = getItemDefinition(tx.itemId)!;
+          const qty = Math.floor(tx.quantity);
+          const unitPrice = Math.floor(tx.unitPrice);
+          const totalGold = qty * unitPrice;
+          const goldDelta = tx.type === 'buy' ? -totalGold : totalGold;
+          return {
+            txId:
+              typeof tx.txId === 'string' && tx.txId.trim()
+                ? tx.txId
+                : `tx-${tx.clientTxId}`,
+            clientTxId: tx.clientTxId,
+            type: tx.type,
+            itemId: itemDef.id,
+            itemNameThai: itemDef.nameThai,
+            quantity: qty,
+            unitPrice,
+            totalGold,
+            goldDelta,
+            balanceAfter:
+              typeof tx.balanceAfter === 'number' && Number.isFinite(tx.balanceAfter)
+                ? Math.max(0, Math.floor(tx.balanceAfter))
+                : 0,
+            timestamp:
+              typeof tx.timestamp === 'string' && !Number.isNaN(Date.parse(tx.timestamp))
+                ? tx.timestamp
+                : new Date().toISOString(),
+          };
+        })
+    : [];
+
+  const processedSet = new Set<string>(seenClientTx);
+  if (Array.isArray(raw.processedTxIds)) {
+    for (const id of raw.processedTxIds) {
+      if (typeof id === 'string' && id.trim()) {
+        processedSet.add(id);
+      }
+    }
+  }
+
+  let totalGoldSpentOnPurchases = 0;
+  let totalGoldEarnedFromSales = 0;
+  for (const tx of cleanTransactions) {
+    if (tx.type === 'buy') {
+      totalGoldSpentOnPurchases += tx.totalGold;
+    } else {
+      totalGoldEarnedFromSales += tx.totalGold;
+    }
+  }
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    stockByItemId: cleanStock,
+    transactions: cleanTransactions,
+    processedTxIds: Array.from(processedSet).slice(0, 300),
+    totalGoldSpentOnPurchases,
+    totalGoldEarnedFromSales,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Loads validated Phase 4.6 Shop & Economy save from dedicated LocalStorage key.
+ * Never mutates Quest, Inventory, World, or Character saves.
+ */
+export function loadShopSaveState(character: SavedCharacterRecord): ShopSaveData {
+  const fallback = createDefaultShopSave(character);
+
+  try {
+    const raw = window.localStorage.getItem(SHOP_SAVE_KEY);
+    if (!raw) return fallback;
+
+    const parsed = JSON.parse(raw) as Partial<ShopSaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      return fallback;
+    }
+
+    return sanitizeShopSave(parsed, character);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveShopSaveState(
+  data: ShopSaveData,
+  character: SavedCharacterRecord,
+): ShopSaveData {
+  const clean = sanitizeShopSave(
+    {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    },
+    character,
+  );
+
+  try {
+    window.localStorage.setItem(SHOP_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+/**
+ * Single source of truth for player Gold across the entire RPG:
+ * Links Phase 4.4 Quest Gold Rewards (`questSave.goldCoins`) with Phase 4.6 Shop Buy/Sell deltas,
+ * strictly clamped >= 0 so Gold can never become negative.
+ */
+export function computePlayerGold(
+  questSave: QuestSaveData,
+  shopSave: ShopSaveData,
+): number {
+  const rawBalance =
+    questSave.goldCoins +
+    shopSave.totalGoldEarnedFromSales -
+    shopSave.totalGoldSpentOnPurchases;
+  return Math.max(0, Math.floor(rawBalance));
+}
+
+export function buyShopItemAndSave(
+  character: SavedCharacterRecord,
+  questSave: QuestSaveData,
+  currentShopSave: ShopSaveData,
+  currentInventory: InventorySaveData,
+  itemId: string,
+  quantity: number,
+  clientTxId: string,
+  totalXp: number = character.xp,
+): ShopTradeResult {
+  const currentGold = computePlayerGold(questSave, currentShopSave);
+
+  if (
+    !clientTxId ||
+    typeof clientTxId !== 'string' ||
+    currentShopSave.processedTxIds.includes(clientTxId)
+  ) {
+    return {
+      ok: false,
+      reason: 'duplicate_tx',
+      message: 'คำสั่งซื้อซ้ำซ้อนถูกป้องกันไว้แล้ว (Duplicate transaction blocked)',
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const listing = getShopListing(itemId);
+  const itemDef = getItemDefinition(itemId);
+  if (!listing || !itemDef) {
+    return {
+      ok: false,
+      reason: 'invalid_item',
+      message: 'ไม่พบสินค้านี้ในร้านค้าพ่อค้าบารอน',
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (!Number.isFinite(quantity) || !Number.isInteger(quantity) || quantity <= 0) {
+    return {
+      ok: false,
+      reason: 'invalid_quantity',
+      message: 'จำนวนสินค้าที่ต้องการซื้อไม่ถูกต้อง',
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (!itemDef.stackable && quantity !== 1) {
+    return {
+      ok: false,
+      reason: 'invalid_quantity',
+      message: 'อุปกรณ์สวมใส่สามารถซื้อได้ครั้งละ 1 ชิ้นเท่านั้น',
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (!itemDef.stackable && currentInventory.items.some((e) => e.itemId === itemId)) {
+    return {
+      ok: false,
+      reason: 'already_owned_gear',
+      message: `คุณมี "${itemDef.nameThai}" อยู่ในกระเป๋าแล้ว ไม่สามารถซื้ออุปกรณ์ชนิดเดียวกันซ้ำได้`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const availableStock = currentShopSave.stockByItemId[itemId] ?? 0;
+  if (availableStock <= 0 || quantity > availableStock) {
+    return {
+      ok: false,
+      reason: 'out_of_stock',
+      message:
+        availableStock <= 0
+          ? `"${itemDef.nameThai}" สินค้าหมดสต็อกแล้ว`
+          : `สินค้า "${itemDef.nameThai}" คงเหลือเพียง ${availableStock} ชิ้น`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const totalPrice = listing.buyPrice * quantity;
+  if (currentGold < totalPrice) {
+    return {
+      ok: false,
+      reason: 'insufficient_gold',
+      message: `Gold ไม่เพียงพอ (ต้องการ ${totalPrice} G แต่มี ${currentGold} G)`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const nextGold = currentGold - totalPrice;
+  const nowIso = new Date().toISOString();
+  const txRecord: ShopTransactionRecord = {
+    txId: `buy-${itemDef.id}-${Date.now()}`,
+    clientTxId,
+    type: 'buy',
+    itemId: itemDef.id,
+    itemNameThai: itemDef.nameThai,
+    quantity,
+    unitPrice: listing.buyPrice,
+    totalGold: totalPrice,
+    goldDelta: -totalPrice,
+    balanceAfter: nextGold,
+    timestamp: nowIso,
+  };
+
+  const nextShopSave = saveShopSaveState(
+    {
+      ...currentShopSave,
+      stockByItemId: {
+        ...currentShopSave.stockByItemId,
+        [itemId]: Math.max(0, availableStock - quantity),
+      },
+      transactions: [txRecord, ...currentShopSave.transactions].slice(0, 300),
+      processedTxIds: [clientTxId, ...currentShopSave.processedTxIds].slice(0, 300),
+    },
+    character,
+  );
+
+  const nextInventory = addInventoryItemAndSave(
+    character,
+    currentInventory,
+    itemDef.id,
+    quantity,
+    'shop',
+    totalXp,
+  );
+
+  return {
+    ok: true,
+    message: `ซื้อ "${itemDef.nameThai}" x${quantity} สำเร็จ (-${totalPrice} G · คงเหลือ ${nextGold} G)`,
+    nextShopSave,
+    nextInventory,
+    nextGold,
+    transaction: txRecord,
+  };
+}
+
+export function sellShopItemAndSave(
+  character: SavedCharacterRecord,
+  questSave: QuestSaveData,
+  currentShopSave: ShopSaveData,
+  currentInventory: InventorySaveData,
+  itemId: string,
+  quantity: number,
+  clientTxId: string,
+  totalXp: number = character.xp,
+): ShopTradeResult {
+  const currentGold = computePlayerGold(questSave, currentShopSave);
+
+  if (
+    !clientTxId ||
+    typeof clientTxId !== 'string' ||
+    currentShopSave.processedTxIds.includes(clientTxId)
+  ) {
+    return {
+      ok: false,
+      reason: 'duplicate_tx',
+      message: 'คำสั่งขายซ้ำซ้อนถูกป้องกันไว้แล้ว (Duplicate transaction blocked)',
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const itemDef = getItemDefinition(itemId);
+  if (!itemDef) {
+    return {
+      ok: false,
+      reason: 'invalid_item',
+      message: 'ไม่พบข้อมูลไอเทมที่ต้องการขาย',
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (itemDef.category === 'quest') {
+    return {
+      ok: false,
+      reason: 'quest_item_locked',
+      message: `"${itemDef.nameThai}" เป็นไอเทมภารกิจ ไม่สามารถขายได้`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const isEquipped = Object.values(currentInventory.equipped).includes(itemId);
+  if (isEquipped) {
+    return {
+      ok: false,
+      reason: 'equipped_item',
+      message: `กรุณาถอด "${itemDef.nameThai}" ออกจากช่องอุปกรณ์ก่อนนำไปขาย`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const unitSellPrice = getItemSellPrice(itemId);
+  if (unitSellPrice <= 0) {
+    return {
+      ok: false,
+      reason: 'quest_item_locked',
+      message: `ร้านค้าไม่รับซื้อไอเทม "${itemDef.nameThai}"`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const owned = currentInventory.items.find((entry) => entry.itemId === itemId);
+  if (!owned || owned.quantity <= 0) {
+    return {
+      ok: false,
+      reason: 'not_owned',
+      message: `ไม่มี "${itemDef.nameThai}" ในกระเป๋า`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (
+    !Number.isFinite(quantity) ||
+    !Number.isInteger(quantity) ||
+    quantity <= 0 ||
+    quantity > owned.quantity
+  ) {
+    return {
+      ok: false,
+      reason: 'invalid_quantity',
+      message: `จำนวนที่ต้องการขายไม่ถูกต้อง (มีในกระเป๋า ${owned.quantity} ชิ้น)`,
+      nextShopSave: currentShopSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const totalGold = unitSellPrice * quantity;
+  const nextGold = currentGold + totalGold;
+  const nowIso = new Date().toISOString();
+  const txRecord: ShopTransactionRecord = {
+    txId: `sell-${itemDef.id}-${Date.now()}`,
+    clientTxId,
+    type: 'sell',
+    itemId: itemDef.id,
+    itemNameThai: itemDef.nameThai,
+    quantity,
+    unitPrice: unitSellPrice,
+    totalGold,
+    goldDelta: totalGold,
+    balanceAfter: nextGold,
+    timestamp: nowIso,
+  };
+
+  const nextShopSave = saveShopSaveState(
+    {
+      ...currentShopSave,
+      transactions: [txRecord, ...currentShopSave.transactions].slice(0, 300),
+      processedTxIds: [clientTxId, ...currentShopSave.processedTxIds].slice(0, 300),
+    },
+    character,
+  );
+
+  const nextInventory = removeInventoryItemAndSave(
+    character,
+    currentInventory,
+    itemDef.id,
+    quantity,
+    totalXp,
+  );
+
+  return {
+    ok: true,
+    message: `ขาย "${itemDef.nameThai}" x${quantity} สำเร็จ (+${totalGold} G · คงเหลือ ${nextGold} G)`,
+    nextShopSave,
+    nextInventory,
+    nextGold,
+    transaction: txRecord,
+  };
+}
+
+
+
+

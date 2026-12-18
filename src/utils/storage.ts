@@ -1,12 +1,18 @@
 import type {
   AdventurerProfile,
   AppView,
+  BattleCompletionRecord,
   CharacterClassId,
+  CombatSaveData,
   EquipmentSlotId,
   EquippedGearMap,
+  InventoryCategoryFilter,
   InventorySaveData,
+  InventorySortMode,
   InventoryStackEntry,
+  InventoryUiPreferences,
   LearningProgressData,
+  MonsterId,
   NpcId,
   QuestClaimHistoryItem,
   QuestInventoryEntry,
@@ -23,10 +29,15 @@ import type {
   WorldPositionState,
   WorldSaveData,
 } from '../types/rpg';
+import {getMonsterById, MONSTERS} from '../data/combatData';
 import {
+  getEquipmentSlotMeta,
   getItemDefinition,
   getStarterInventoryEntriesForClass,
+  INVENTORY_CATEGORY_TABS,
+  INVENTORY_SORT_OPTIONS,
   isItemCompatibleWithClass,
+  isItemCompatibleWithSlot,
   QUEST_INVENTORY_GRANTS,
 } from '../data/itemData';
 import {
@@ -54,7 +65,9 @@ const LEARNING_KEY = 'eduspace_rpg_learning_v1';
 const QUIZ_SAVE_KEY = 'eduspace_rpg_quiz_v1';
 const QUEST_SAVE_KEY = 'eduspace_rpg_quest_v1';
 const INVENTORY_SAVE_KEY = 'eduspace_rpg_inventory_v1';
+const INVENTORY_UI_PREFS_KEY = 'eduspace_rpg_inventory_ui_prefs_v1';
 const SHOP_SAVE_KEY = 'eduspace_rpg_shop_v1';
+const COMBAT_SAVE_KEY = 'eduspace_rpg_combat_v1';
 
 const VALID_CLASSES: CharacterClassId[] = ['warrior', 'mage', 'archer', 'healer'];
 const VALID_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
@@ -187,6 +200,7 @@ export function loadActiveView(hasSavedCharacter: boolean): AppView {
     if (hash === '#quest-board' && hasSavedCharacter) return 'quest-board';
     if (hash === '#inventory' && hasSavedCharacter) return 'inventory';
     if (hash === '#shop' && hasSavedCharacter) return 'shop';
+    if (hash === '#battle' && hasSavedCharacter) return 'pixel-world';
 
     const raw = window.localStorage.getItem(VIEW_KEY);
     if (raw === 'character-select') return 'character-select';
@@ -196,6 +210,7 @@ export function loadActiveView(hasSavedCharacter: boolean): AppView {
     if (raw === 'quest-board' && hasSavedCharacter) return 'quest-board';
     if (raw === 'inventory' && hasSavedCharacter) return 'inventory';
     if (raw === 'shop' && hasSavedCharacter) return 'shop';
+    if (raw === 'battle' && hasSavedCharacter) return 'pixel-world';
     return 'home';
   } catch {
     return 'home';
@@ -204,7 +219,9 @@ export function loadActiveView(hasSavedCharacter: boolean): AppView {
 
 export function saveActiveView(view: AppView): void {
   try {
-    window.localStorage.setItem(VIEW_KEY, view);
+    // Never persist mid-battle state as the active landing route so refreshes never leave phantom combat
+    const persistedView: AppView = view === 'battle' ? 'pixel-world' : view;
+    window.localStorage.setItem(VIEW_KEY, persistedView);
   } catch {
     // Ignore storage error
   }
@@ -1165,6 +1182,7 @@ export function claimQuestRewardAndSave(
   learningProgress: LearningProgressData,
   quizSave: QuizSaveData,
   worldSave: WorldSaveData,
+  combatSave?: CombatSaveData,
 ): {
   nextSave: QuestSaveData;
   claimedNow: boolean;
@@ -1210,6 +1228,7 @@ export function claimQuestRewardAndSave(
     learningProgress,
     quizSave,
     worldSave,
+    combatSave,
   );
 
   if (!evaluation.isConditionMet) {
@@ -1265,18 +1284,20 @@ export function claimQuestRewardAndSave(
 
 const EMPTY_EQUIPPED_GEAR: EquippedGearMap = {
   weapon: null,
-  helmet: null,
   armor: null,
+  helmet: null,
   boots: null,
-  accessory: null,
+  accessory1: null,
+  accessory2: null,
 };
 
 const ALL_SLOTS: EquipmentSlotId[] = [
   'weapon',
-  'helmet',
   'armor',
+  'helmet',
   'boots',
-  'accessory',
+  'accessory1',
+  'accessory2',
 ];
 
 function mergeInventoryStacks(
@@ -1304,7 +1325,10 @@ function mergeInventoryStacks(
         itemId: def.id,
         quantity: def.stackable ? qty : 1,
         source:
-          entry.source === 'quest' || entry.source === 'shop' || entry.source === 'system'
+          entry.source === 'quest' ||
+          entry.source === 'shop' ||
+          entry.source === 'combat' ||
+          entry.source === 'system'
             ? entry.source
             : 'starter',
         acquiredAt:
@@ -1365,12 +1389,23 @@ function sanitizeInventorySave(
   const cleanEquipped: EquippedGearMap = {...EMPTY_EQUIPPED_GEAR};
 
   if (raw.equipped && typeof raw.equipped === 'object') {
+    const rawEquipped = raw.equipped as Record<string, unknown>;
+    // Backward-compatible migration from legacy 5-slot save (`accessory` -> `accessory1`)
+    const migratedEquipped: Record<EquipmentSlotId, unknown> = {
+      weapon: rawEquipped.weapon,
+      armor: rawEquipped.armor,
+      helmet: rawEquipped.helmet,
+      boots: rawEquipped.boots,
+      accessory1: rawEquipped.accessory1 ?? rawEquipped.accessory,
+      accessory2: rawEquipped.accessory2,
+    };
+
     for (const slot of ALL_SLOTS) {
-      const candidateId = raw.equipped[slot];
+      const candidateId = migratedEquipped[slot];
       if (typeof candidateId !== 'string' || !ownedIds.has(candidateId)) continue;
       if (usedItemIds.has(candidateId)) continue;
       const item = getItemDefinition(candidateId);
-      if (!item || item.equipSlot !== slot) continue;
+      if (!item || !isItemCompatibleWithSlot(item, slot)) continue;
       if (!isItemCompatibleWithClass(item, character.classId)) continue;
 
       cleanEquipped[slot] = candidateId;
@@ -1474,12 +1509,63 @@ export function saveInventorySaveState(
   return clean;
 }
 
+const VALID_INVENTORY_CATEGORIES = new Set<InventoryCategoryFilter>(
+  INVENTORY_CATEGORY_TABS.map((t) => t.id),
+);
+const VALID_INVENTORY_SORTS = new Set<InventorySortMode>(
+  INVENTORY_SORT_OPTIONS.map((o) => o.id),
+);
+
+export function loadInventoryUiPreferences(): InventoryUiPreferences {
+  const fallback: InventoryUiPreferences = {
+    categoryFilter: 'all',
+    sortMode: 'rarity_desc',
+  };
+  try {
+    const raw = window.localStorage.getItem(INVENTORY_UI_PREFS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<InventoryUiPreferences> | null;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    return {
+      categoryFilter:
+        parsed.categoryFilter && VALID_INVENTORY_CATEGORIES.has(parsed.categoryFilter)
+          ? parsed.categoryFilter
+          : fallback.categoryFilter,
+      sortMode:
+        parsed.sortMode && VALID_INVENTORY_SORTS.has(parsed.sortMode)
+          ? parsed.sortMode
+          : fallback.sortMode,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveInventoryUiPreferences(
+  prefs: InventoryUiPreferences,
+): InventoryUiPreferences {
+  const safePrefs: InventoryUiPreferences = {
+    categoryFilter: VALID_INVENTORY_CATEGORIES.has(prefs.categoryFilter)
+      ? prefs.categoryFilter
+      : 'all',
+    sortMode: VALID_INVENTORY_SORTS.has(prefs.sortMode)
+      ? prefs.sortMode
+      : 'rarity_desc',
+  };
+  try {
+    window.localStorage.setItem(INVENTORY_UI_PREFS_KEY, JSON.stringify(safePrefs));
+  } catch {
+    // Ignore storage error
+  }
+  return safePrefs;
+}
+
 export function addInventoryItemAndSave(
   character: SavedCharacterRecord,
   currentInventory: InventorySaveData,
   itemId: string,
   quantity: number,
-  source: 'starter' | 'quest' | 'shop' | 'system' = 'system',
+  source: 'starter' | 'quest' | 'shop' | 'combat' | 'system' = 'system',
   totalXp: number = character.xp,
 ): InventorySaveData {
   const def = getItemDefinition(itemId);
@@ -1597,14 +1683,38 @@ export function syncQuestRewardsToInventory(
   return {nextInventory, newlySyncedItemNames};
 }
 
+function ensureItemPresentInBag(
+  items: InventoryStackEntry[],
+  itemId: string | null | undefined,
+): InventoryStackEntry[] {
+  if (!itemId) return items;
+  const def = getItemDefinition(itemId);
+  if (!def) return items;
+  if (items.some((entry) => entry.itemId === def.id && entry.quantity > 0)) {
+    return items;
+  }
+  return mergeInventoryStacks([
+    ...items,
+    {
+      itemId: def.id,
+      quantity: 1,
+      source: 'system',
+      acquiredAt: new Date().toISOString(),
+    },
+  ]);
+}
+
 export function equipInventoryItemAndSave(
   character: SavedCharacterRecord,
   currentInventory: InventorySaveData,
   itemId: string,
   totalXp: number = character.xp,
+  targetSlot?: EquipmentSlotId,
 ): {
   ok: boolean;
   nextInventory: InventorySaveData;
+  targetSlot?: EquipmentSlotId;
+  previousItemId?: string | null;
   message: string;
 } {
   const item = getItemDefinition(itemId);
@@ -1633,30 +1743,69 @@ export function equipInventoryItemAndSave(
     };
   }
 
-  if (currentInventory.equipped[item.equipSlot] === item.id) {
+  const resolvedSlot: EquipmentSlotId =
+    targetSlot ??
+    (item.equipSlot === 'accessory'
+      ? !currentInventory.equipped.accessory1
+        ? 'accessory1'
+        : !currentInventory.equipped.accessory2
+          ? 'accessory2'
+          : 'accessory1'
+      : item.equipSlot);
+
+  const slotMeta = getEquipmentSlotMeta(resolvedSlot);
+
+  if (!isItemCompatibleWithSlot(item, resolvedSlot)) {
     return {
       ok: false,
       nextInventory: currentInventory,
-      message: `"${item.nameThai}" กำลังสวมใส่อยู่แล้ว`,
+      message: `ไม่สามารถสวมใส่ "${item.nameThai}" ในช่อง ${slotMeta.labelThai} ได้`,
     };
   }
+
+  if (currentInventory.equipped[resolvedSlot] === item.id) {
+    return {
+      ok: false,
+      nextInventory: currentInventory,
+      message: `"${item.nameThai}" กำลังสวมใส่อยู่ในช่อง ${slotMeta.labelThai} แล้ว`,
+    };
+  }
+
+  const previousItemId = currentInventory.equipped[resolvedSlot] ?? null;
+  const previousItem = previousItemId ? getItemDefinition(previousItemId) : undefined;
+
+  // Prevent equipping the same unique item in two slots at once (e.g., moving Accessory 1 -> Accessory 2)
+  const nextEquipped: EquippedGearMap = {...currentInventory.equipped};
+  for (const slot of ALL_SLOTS) {
+    if (slot !== resolvedSlot && nextEquipped[slot] === item.id) {
+      nextEquipped[slot] = null;
+    }
+  }
+  nextEquipped[resolvedSlot] = item.id;
+
+  // Safeguard: guarantee replaced item remains safely stored in inventory bag without loss or duplication
+  const safeItems = ensureItemPresentInBag(currentInventory.items, previousItemId);
 
   const nextInventory = saveInventorySaveState(
     {
       ...currentInventory,
-      equipped: {
-        ...currentInventory.equipped,
-        [item.equipSlot]: item.id,
-      },
+      items: safeItems,
+      equipped: nextEquipped,
     },
     character,
     totalXp,
   );
 
+  const message = previousItem
+    ? `ถอด "${previousItem.nameThai}" กลับเข้ากระเป๋า และสวมใส่ "${item.nameThai}" ในช่อง ${slotMeta.labelThai} สำเร็จ`
+    : `สวมใส่ "${item.nameThai}" ในช่อง ${slotMeta.labelThai} สำเร็จ`;
+
   return {
     ok: true,
     nextInventory,
-    message: `สวมใส่ "${item.nameThai}" ในช่อง ${item.equipSlot.toUpperCase()} สำเร็จ`,
+    targetSlot: resolvedSlot,
+    previousItemId,
+    message,
   };
 }
 
@@ -1680,9 +1829,13 @@ export function unequipSlotAndSave(
   }
 
   const item = getItemDefinition(equippedId);
+  const slotMeta = getEquipmentSlotMeta(slot);
+  const safeItems = ensureItemPresentInBag(currentInventory.items, equippedId);
+
   const nextInventory = saveInventorySaveState(
     {
       ...currentInventory,
+      items: safeItems,
       equipped: {
         ...currentInventory.equipped,
         [slot]: null,
@@ -1695,7 +1848,7 @@ export function unequipSlotAndSave(
   return {
     ok: true,
     nextInventory,
-    message: `ถอด "${item?.nameThai ?? equippedId}" เรียบร้อยแล้ว`,
+    message: `ถอด "${item?.nameThai ?? equippedId}" ออกจากช่อง ${slotMeta.labelThai} กลับเข้ากระเป๋าเรียบร้อยแล้ว`,
   };
 }
 
@@ -1979,15 +2132,19 @@ export function saveShopSaveState(
 
 /**
  * Single source of truth for player Gold across the entire RPG:
- * Links Phase 4.4 Quest Gold Rewards (`questSave.goldCoins`) with Phase 4.6 Shop Buy/Sell deltas,
- * strictly clamped >= 0 so Gold can never become negative.
+ * Links Phase 4.4 Quest Gold Rewards (`questSave.goldCoins`),
+ * Phase 4.7 Combat Gold Rewards (`combatSave.totalCombatGoldEarned`),
+ * and Phase 4.6 Shop Buy/Sell deltas, strictly clamped >= 0.
  */
 export function computePlayerGold(
   questSave: QuestSaveData,
   shopSave: ShopSaveData,
+  combatSave?: CombatSaveData,
 ): number {
+  const combatGold = combatSave?.totalCombatGoldEarned ?? 0;
   const rawBalance =
     questSave.goldCoins +
+    combatGold +
     shopSave.totalGoldEarnedFromSales -
     shopSave.totalGoldSpentOnPurchases;
   return Math.max(0, Math.floor(rawBalance));
@@ -2002,8 +2159,9 @@ export function buyShopItemAndSave(
   quantity: number,
   clientTxId: string,
   totalXp: number = character.xp,
+  combatSave?: CombatSaveData,
 ): ShopTradeResult {
-  const currentGold = computePlayerGold(questSave, currentShopSave);
+  const currentGold = computePlayerGold(questSave, currentShopSave, combatSave);
 
   if (
     !clientTxId ||
@@ -2150,8 +2308,9 @@ export function sellShopItemAndSave(
   quantity: number,
   clientTxId: string,
   totalXp: number = character.xp,
+  combatSave?: CombatSaveData,
 ): ShopTradeResult {
-  const currentGold = computePlayerGold(questSave, currentShopSave);
+  const currentGold = computePlayerGold(questSave, currentShopSave, combatSave);
 
   if (
     !clientTxId ||
@@ -2284,6 +2443,440 @@ export function sellShopItemAndSave(
     nextInventory,
     nextGold,
     transaction: txRecord,
+  };
+}
+
+function createEmptyMonsterDefeatedMap(): Record<MonsterId, number> {
+  return {
+    slime: 0,
+    goblin: 0,
+    wolf: 0,
+    skeleton: 0,
+    forest_guardian: 0,
+  };
+}
+
+export function createDefaultCombatSave(
+  character: SavedCharacterRecord,
+): CombatSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    processedBattleIds: [],
+    defeatedCountsByMonsterId: createEmptyMonsterDefeatedMap(),
+    totalBattlesWon: 0,
+    totalBattlesLost: 0,
+    totalBattlesEscaped: 0,
+    totalCombatXpEarned: 0,
+    totalCombatGoldEarned: 0,
+    battleHistory: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeCombatSave(
+  raw: Partial<CombatSaveData>,
+  character: SavedCharacterRecord,
+): CombatSaveData {
+  const validMonsterIds = new Set<string>(MONSTERS.map((m) => m.id));
+  const seenBattleIds = new Set<string>();
+  const cleanHistory: BattleCompletionRecord[] = Array.isArray(raw.battleHistory)
+    ? raw.battleHistory
+        .filter((rec): rec is BattleCompletionRecord => {
+          if (!rec || typeof rec !== 'object') return false;
+          if (typeof rec.battleId !== 'string' || !rec.battleId.trim()) return false;
+          if (seenBattleIds.has(rec.battleId)) return false;
+          if (!validMonsterIds.has(rec.monsterId)) return false;
+          if (
+            rec.outcome !== 'victory' &&
+            rec.outcome !== 'defeat' &&
+            rec.outcome !== 'escaped'
+          ) {
+            return false;
+          }
+          seenBattleIds.add(rec.battleId);
+          return true;
+        })
+        .slice(0, 120)
+        .map((rec) => {
+          const monster = getMonsterById(rec.monsterId)!;
+          const isWin = rec.outcome === 'victory';
+          return {
+            battleId: rec.battleId,
+            monsterId: monster.id,
+            monsterNameThai: monster.nameThai,
+            outcome: rec.outcome,
+            heroLevelAtEnd:
+              typeof rec.heroLevelAtEnd === 'number' &&
+              Number.isFinite(rec.heroLevelAtEnd) &&
+              rec.heroLevelAtEnd >= 1
+                ? Math.floor(rec.heroLevelAtEnd)
+                : 1,
+            heroHpRemaining:
+              typeof rec.heroHpRemaining === 'number' &&
+              Number.isFinite(rec.heroHpRemaining)
+                ? Math.max(0, Math.floor(rec.heroHpRemaining))
+                : 1,
+            heroMpRemaining:
+              typeof rec.heroMpRemaining === 'number' &&
+              Number.isFinite(rec.heroMpRemaining)
+                ? Math.max(0, Math.floor(rec.heroMpRemaining))
+                : 0,
+            expEarned: isWin ? monster.expReward : 0,
+            goldEarned: isWin ? monster.goldReward : 0,
+            droppedItemId:
+              isWin && typeof rec.droppedItemId === 'string' ? rec.droppedItemId : null,
+            droppedItemNameThai:
+              isWin && typeof rec.droppedItemNameThai === 'string'
+                ? rec.droppedItemNameThai
+                : null,
+            durationMs:
+              typeof rec.durationMs === 'number' && Number.isFinite(rec.durationMs)
+                ? Math.max(0, Math.floor(rec.durationMs))
+                : 0,
+            completedAt:
+              typeof rec.completedAt === 'string' &&
+              !Number.isNaN(Date.parse(rec.completedAt))
+                ? rec.completedAt
+                : new Date().toISOString(),
+          };
+        })
+    : [];
+
+  const defeatedCountsByMonsterId = createEmptyMonsterDefeatedMap();
+  let totalBattlesWon = 0;
+  let totalBattlesLost = 0;
+  let totalBattlesEscaped = 0;
+  let totalCombatXpEarned = 0;
+  let totalCombatGoldEarned = 0;
+
+  for (const rec of cleanHistory) {
+    if (rec.outcome === 'victory') {
+      totalBattlesWon += 1;
+      defeatedCountsByMonsterId[rec.monsterId] += 1;
+      totalCombatXpEarned += rec.expEarned;
+      totalCombatGoldEarned += rec.goldEarned;
+    } else if (rec.outcome === 'defeat') {
+      totalBattlesLost += 1;
+    } else {
+      totalBattlesEscaped += 1;
+    }
+  }
+
+  const processedSet = new Set<string>(seenBattleIds);
+  if (Array.isArray(raw.processedBattleIds)) {
+    for (const id of raw.processedBattleIds) {
+      if (typeof id === 'string' && id.trim()) {
+        processedSet.add(id);
+      }
+    }
+  }
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    processedBattleIds: Array.from(processedSet).slice(0, 200),
+    defeatedCountsByMonsterId,
+    totalBattlesWon,
+    totalBattlesLost,
+    totalBattlesEscaped,
+    totalCombatXpEarned,
+    totalCombatGoldEarned,
+    battleHistory: cleanHistory,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Loads validated Phase 4.7 Combat Save data from dedicated LocalStorage key.
+ * Recomputes all EXP, Gold, and win counts deterministically from unique battleHistory records.
+ */
+export function loadCombatSaveState(character: SavedCharacterRecord): CombatSaveData {
+  const fallback = createDefaultCombatSave(character);
+
+  try {
+    const raw = window.localStorage.getItem(COMBAT_SAVE_KEY);
+    if (!raw) return fallback;
+
+    const parsed = JSON.parse(raw) as Partial<CombatSaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      return fallback;
+    }
+
+    return sanitizeCombatSave(parsed, character);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveCombatSaveState(
+  data: CombatSaveData,
+  character: SavedCharacterRecord,
+): CombatSaveData {
+  const clean = sanitizeCombatSave(
+    {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    },
+    character,
+  );
+
+  try {
+    window.localStorage.setItem(COMBAT_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+/**
+ * Single combined EXP helper linking World/Exploration + Academy Lessons + Quiz + Quest + Combat EXP.
+ */
+export function computeCombinedCharacterXp(params: {
+  worldXp: number;
+  learningXp: number;
+  quizXp: number;
+  questXp: number;
+  combatXp: number;
+}): number {
+  return (
+    Math.max(0, Math.floor(params.worldXp)) +
+    Math.max(0, Math.floor(params.learningXp)) +
+    Math.max(0, Math.floor(params.quizXp)) +
+    Math.max(0, Math.floor(params.questXp)) +
+    Math.max(0, Math.floor(params.combatXp))
+  );
+}
+
+/**
+ * Atomically records a finished battle (victory, defeat, or escaped):
+ * - Blocks duplicate battleId reward claims strictly.
+ * - Grants zero EXP / zero Gold / zero drops for defeat or escape.
+ * - Grants EXP, Gold, Drop Item (added into real Inventory), and updates WorldSave vitals safely.
+ */
+export function recordBattleOutcomeAndSave(params: {
+  character: SavedCharacterRecord;
+  battleId: string;
+  monsterId: MonsterId;
+  outcome: 'victory' | 'defeat' | 'escaped';
+  heroHpRemaining: number;
+  heroMpRemaining: number;
+  durationMs: number;
+  currentCombatSave: CombatSaveData;
+  currentInventory: InventorySaveData;
+  currentWorldSave: WorldSaveData;
+  currentLearningProgress: LearningProgressData;
+  currentQuizSave: QuizSaveData;
+  currentQuestSave: QuestSaveData;
+}): {
+  recordedNow: boolean;
+  duplicateBlocked: boolean;
+  leveledUp: boolean;
+  newLevel: number;
+  expEarned: number;
+  goldEarned: number;
+  droppedItemId: string | null;
+  droppedItemNameThai: string | null;
+  nextCombatSave: CombatSaveData;
+  nextInventory: InventorySaveData;
+  nextWorldSave: WorldSaveData;
+  nextPlayerGold: number;
+  record?: BattleCompletionRecord;
+} {
+  const {
+    character,
+    battleId,
+    monsterId,
+    outcome,
+    heroHpRemaining,
+    heroMpRemaining,
+    durationMs,
+    currentCombatSave,
+    currentInventory,
+    currentWorldSave,
+    currentLearningProgress,
+    currentQuizSave,
+    currentQuestSave,
+  } = params;
+
+  const shopSave = loadShopSaveState(character);
+  const monster = getMonsterById(monsterId);
+  const currentCombinedXp = computeCombinedCharacterXp({
+    worldXp: currentWorldSave.xp,
+    learningXp: currentLearningProgress.earnedLearningXp,
+    quizXp: currentQuizSave.totalQuizXpEarned,
+    questXp: currentQuestSave.totalQuestXpEarned,
+    combatXp: currentCombatSave.totalCombatXpEarned,
+  });
+  const prevEffective = computeEffectiveCharacterStats(
+    character.classId,
+    currentCombinedXp,
+    currentInventory.equipped,
+  );
+
+  if (
+    !monster ||
+    !battleId ||
+    typeof battleId !== 'string' ||
+    currentCombatSave.processedBattleIds.includes(battleId)
+  ) {
+    return {
+      recordedNow: false,
+      duplicateBlocked: Boolean(
+        battleId && currentCombatSave.processedBattleIds.includes(battleId),
+      ),
+      leveledUp: false,
+      newLevel: prevEffective.base.level,
+      expEarned: 0,
+      goldEarned: 0,
+      droppedItemId: null,
+      droppedItemNameThai: null,
+      nextCombatSave: currentCombatSave,
+      nextInventory: currentInventory,
+      nextWorldSave: currentWorldSave,
+      nextPlayerGold: computePlayerGold(
+        currentQuestSave,
+        shopSave,
+        currentCombatSave,
+      ),
+    };
+  }
+
+  const isVictory = outcome === 'victory';
+  const expEarned = isVictory ? monster.expReward : 0;
+  const goldEarned = isVictory ? monster.goldReward : 0;
+
+  let droppedItemId: string | null = null;
+  let droppedItemNameThai: string | null = null;
+
+  if (isVictory) {
+    const primaryDef = getItemDefinition(monster.dropItemId);
+    const alreadyOwnsUnique =
+      primaryDef &&
+      !primaryDef.stackable &&
+      currentInventory.items.some((entry) => entry.itemId === primaryDef.id);
+
+    const chosenDropId =
+      alreadyOwnsUnique && monster.fallbackDropItemId
+        ? monster.fallbackDropItemId
+        : monster.dropItemId;
+    const chosenDef = getItemDefinition(chosenDropId);
+    if (chosenDef) {
+      droppedItemId = chosenDef.id;
+      droppedItemNameThai = chosenDef.nameThai;
+    }
+  }
+
+  const nextCombatXp = currentCombatSave.totalCombatXpEarned + expEarned;
+  const nextCombinedXp = computeCombinedCharacterXp({
+    worldXp: currentWorldSave.xp,
+    learningXp: currentLearningProgress.earnedLearningXp,
+    quizXp: currentQuizSave.totalQuizXpEarned,
+    questXp: currentQuestSave.totalQuestXpEarned,
+    combatXp: nextCombatXp,
+  });
+
+  const nextInventory = droppedItemId
+    ? addInventoryItemAndSave(
+        character,
+        currentInventory,
+        droppedItemId,
+        1,
+        'combat',
+        nextCombinedXp,
+      )
+    : currentInventory;
+
+  const nextEffective = computeEffectiveCharacterStats(
+    character.classId,
+    nextCombinedXp,
+    nextInventory.equipped,
+  );
+  const leveledUp = isVictory && nextEffective.base.level > prevEffective.base.level;
+
+  const safeRemainingHp =
+    outcome === 'defeat'
+      ? Math.max(1, Math.round(nextEffective.totals.maxHp * 0.5))
+      : leveledUp
+        ? nextEffective.totals.maxHp
+        : Math.max(1, Math.min(nextEffective.totals.maxHp, Math.floor(heroHpRemaining)));
+
+  const safeRemainingMp =
+    outcome === 'defeat'
+      ? Math.max(
+          Math.floor(heroMpRemaining),
+          Math.round(nextEffective.totals.maxMp * 0.5),
+        )
+      : leveledUp
+        ? nextEffective.totals.maxMp
+        : Math.max(0, Math.min(nextEffective.totals.maxMp, Math.floor(heroMpRemaining)));
+
+  const record: BattleCompletionRecord = {
+    battleId,
+    monsterId: monster.id,
+    monsterNameThai: monster.nameThai,
+    outcome,
+    heroLevelAtEnd: nextEffective.base.level,
+    heroHpRemaining: safeRemainingHp,
+    heroMpRemaining: safeRemainingMp,
+    expEarned,
+    goldEarned,
+    droppedItemId,
+    droppedItemNameThai,
+    durationMs: Math.max(0, Math.floor(durationMs)),
+    completedAt: new Date().toISOString(),
+  };
+
+  const nextCombatSave = saveCombatSaveState(
+    {
+      ...currentCombatSave,
+      processedBattleIds: [battleId, ...currentCombatSave.processedBattleIds],
+      battleHistory: [record, ...currentCombatSave.battleHistory],
+    },
+    character,
+  );
+
+  const nextWorldSave = saveWorldSaveState({
+    ...currentWorldSave,
+    level: nextEffective.base.level,
+    hp: safeRemainingHp,
+    maxHp: nextEffective.totals.maxHp,
+    mp: safeRemainingMp,
+    maxMp: nextEffective.totals.maxMp,
+    saveMode: 'auto',
+  });
+
+  return {
+    recordedNow: true,
+    duplicateBlocked: false,
+    leveledUp,
+    newLevel: nextEffective.base.level,
+    expEarned,
+    goldEarned,
+    droppedItemId,
+    droppedItemNameThai,
+    nextCombatSave,
+    nextInventory,
+    nextWorldSave,
+    nextPlayerGold: computePlayerGold(currentQuestSave, shopSave, nextCombatSave),
+    record,
   };
 }
 

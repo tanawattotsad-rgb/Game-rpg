@@ -25,14 +25,18 @@ import type {
 } from '../../types/rpg';
 import {computeEffectiveCharacterStats} from '../../utils/characterProgression';
 import {
+  computeCombinedCharacterXp,
   computePlayerGold,
   equipInventoryItemAndSave,
+  loadCombatSaveState,
   loadInventorySaveState,
+  loadInventoryUiPreferences,
   loadLearningProgress,
   loadQuestSaveState,
   loadQuizSaveState,
   loadShopSaveState,
   loadWorldSaveState,
+  saveInventoryUiPreferences,
   saveWorldSaveState,
   syncQuestRewardsToInventory,
   unequipSlotAndSave,
@@ -75,12 +79,15 @@ export function InventoryEquipmentView({
   const [quizSave] = useState(() => loadQuizSaveState(character));
   const [questSave, setQuestSave] = useState(() => loadQuestSaveState(character));
   const [shopSave, setShopSave] = useState(() => loadShopSaveState(character));
+  const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
 
-  const totalCombinedXp =
-    worldSave.xp +
-    learningProgress.earnedLearningXp +
-    quizSave.totalQuizXpEarned +
-    questSave.totalQuestXpEarned;
+  const totalCombinedXp = computeCombinedCharacterXp({
+    worldXp: worldSave.xp,
+    learningXp: learningProgress.earnedLearningXp,
+    quizXp: quizSave.totalQuizXpEarned,
+    questXp: questSave.totalQuestXpEarned,
+    combatXp: combatSave.totalCombatXpEarned,
+  });
 
   const [inventorySave, setInventorySave] = useState<InventorySaveData>(() => {
     const baseInv = loadInventorySaveState(character, totalCombinedXp);
@@ -93,15 +100,34 @@ export function InventoryEquipmentView({
     return synced.nextInventory;
   });
 
-  const [categoryFilter, setCategoryFilter] =
-    useState<InventoryCategoryFilter>('all');
-  const [sortMode, setSortMode] = useState<InventorySortMode>('default');
+  const [initialUiPrefs] = useState(() => loadInventoryUiPreferences());
+  const [categoryFilter, setCategoryFilter] = useState<InventoryCategoryFilter>(
+    initialUiPrefs.categoryFilter,
+  );
+  const [sortMode, setSortMode] = useState<InventorySortMode>(
+    initialUiPrefs.sortMode,
+  );
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [targetSlotHint, setTargetSlotHint] = useState<EquipmentSlotId | null>(null);
   const [mobilePanelTab, setMobilePanelTab] = useState<'all' | 'equipment' | 'bag'>('all');
   const [feedback, setFeedback] = useState<{
     kind: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
+
+  const handleCategoryFilterChange = (nextFilter: InventoryCategoryFilter) => {
+    onPlayClick();
+    setCategoryFilter(nextFilter);
+    setTargetSlotHint(null);
+    saveInventoryUiPreferences({categoryFilter: nextFilter, sortMode});
+  };
+
+  const handleSortModeChange = (nextSort: InventorySortMode) => {
+    onPlayClick();
+    setSortMode(nextSort);
+    saveInventoryUiPreferences({categoryFilter, sortMode: nextSort});
+  };
 
   useEffect(() => {
     const freshWorld = loadWorldSaveState(
@@ -110,11 +136,14 @@ export function InventoryEquipmentView({
       canOccupyPosition,
     );
     const freshQuest = loadQuestSaveState(character);
-    const xpSum =
-      freshWorld.xp +
-      loadLearningProgress(character).earnedLearningXp +
-      loadQuizSaveState(character).totalQuizXpEarned +
-      freshQuest.totalQuestXpEarned;
+    const freshCombat = loadCombatSaveState(character);
+    const xpSum = computeCombinedCharacterXp({
+      worldXp: freshWorld.xp,
+      learningXp: loadLearningProgress(character).earnedLearningXp,
+      quizXp: loadQuizSaveState(character).totalQuizXpEarned,
+      questXp: freshQuest.totalQuestXpEarned,
+      combatXp: freshCombat.totalCombatXpEarned,
+    });
 
     const loadedInv = loadInventorySaveState(character, xpSum);
     const synced = syncQuestRewardsToInventory(
@@ -126,6 +155,7 @@ export function InventoryEquipmentView({
     setWorldSave(freshWorld);
     setQuestSave(freshQuest);
     setShopSave(loadShopSaveState(character));
+    setCombatSave(freshCombat);
     setInventorySave(synced.nextInventory);
 
     if (synced.newlySyncedItemNames.length > 0) {
@@ -136,7 +166,7 @@ export function InventoryEquipmentView({
     }
   }, [character]);
 
-  const playerGold = computePlayerGold(questSave, shopSave);
+  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
 
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === character.classId) ??
@@ -182,12 +212,13 @@ export function InventoryEquipmentView({
     setWorldSave(saved);
   };
 
-  const handleEquipItem = (itemId: string) => {
+  const handleEquipItem = (itemId: string, targetSlot?: EquipmentSlotId) => {
     const res = equipInventoryItemAndSave(
       character,
       inventorySave,
       itemId,
       totalCombinedXp,
+      targetSlot,
     );
     if (!res.ok) {
       onPlayError?.();
@@ -197,6 +228,9 @@ export function InventoryEquipmentView({
 
     onPlaySuccess?.();
     setInventorySave(res.nextInventory);
+    if (targetSlotHint && res.targetSlot === targetSlotHint) {
+      setTargetSlotHint(null);
+    }
     const nextStats = computeEffectiveCharacterStats(
       character.classId,
       totalCombinedXp,
@@ -515,7 +549,7 @@ export function InventoryEquipmentView({
           {(
             [
               {id: 'all', label: 'แสดงทั้งหมด'},
-              {id: 'equipment', label: 'อุปกรณ์ (5 ช่อง)'},
+              {id: 'equipment', label: 'อุปกรณ์ (6 ช่อง)'},
               {id: 'bag', label: 'กระเป๋าไอเทม'},
             ] as const
           ).map((tab) => (
@@ -534,28 +568,67 @@ export function InventoryEquipmentView({
           ))}
         </div>
 
-        {/* Two-Panel Equipment + Inventory Grid Workspace (2-Column in Landscape & Desktop) */}
+        {/* Two-Panel Equipment/Detail + Inventory Grid Workspace (2-Column in Landscape & Desktop) */}
         <div className="grid grid-cols-1 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-12 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
+          {/* LEFT COLUMN: Non-blocking Item Detail Panel when selected, or 6-Slot Equipment Panel */}
           <div
-            className={`[@media(orientation:landscape)_and_(max-height:560px)]:col-span-5 lg:col-span-5 ${
-              mobilePanelTab === 'bag'
-                ? 'hidden [@media(orientation:landscape)_and_(max-height:560px)]:block lg:block'
-                : 'block'
+            className={`[@media(orientation:landscape)_and_(max-height:560px)]:col-span-5 lg:col-span-5 space-y-3 ${
+              selectedItemDef && selectedItemQty > 0
+                ? 'block'
+                : mobilePanelTab === 'bag'
+                  ? 'hidden [@media(orientation:landscape)_and_(max-height:560px)]:block lg:block'
+                  : 'block'
             }`}
           >
-            <EquipmentSlotsPanel
-              equipped={inventorySave.equipped}
-              onInspectItem={(item) => {
-                onPlayClick();
-                setSelectedItemId(item.id);
-              }}
-              onUnequipSlot={handleUnequipSlot}
-            />
+            {selectedItemDef && selectedItemQty > 0 ? (
+              <ItemDetailModal
+                item={selectedItemDef}
+                quantity={selectedItemQty}
+                classId={character.classId}
+                equipped={inventorySave.equipped}
+                initialTargetSlot={targetSlotHint}
+                layoutMode="panel"
+                currentHp={currentHp}
+                maxHp={totals.maxHp}
+                currentMp={currentMp}
+                maxMp={totals.maxMp}
+                onEquip={handleEquipItem}
+                onUnequip={handleUnequipSlot}
+                onUseConsumable={handleUseConsumable}
+                onClose={() => {
+                  onPlayClick();
+                  setSelectedItemId(null);
+                }}
+              />
+            ) : (
+              <EquipmentSlotsPanel
+                equipped={inventorySave.equipped}
+                onInspectItem={(item) => {
+                  onPlayClick();
+                  setSelectedItemId(item.id);
+                }}
+                onUnequipSlot={handleUnequipSlot}
+                onSelectEmptySlot={(slot) => {
+                  onPlayClick();
+                  setTargetSlotHint(slot);
+                  const mappedCategory: InventoryCategoryFilter =
+                    slot === 'accessory1' || slot === 'accessory2' ? 'accessory' : slot;
+                  setCategoryFilter(mappedCategory);
+                  saveInventoryUiPreferences({
+                    categoryFilter: mappedCategory,
+                    sortMode,
+                  });
+                  setSelectedItemId(null);
+                  setMobilePanelTab('bag');
+                }}
+              />
+            )}
           </div>
 
+          {/* RIGHT COLUMN: Always-visible Searchable, Categorized, Sortable Inventory Grid */}
           <div
             className={`[@media(orientation:landscape)_and_(max-height:560px)]:col-span-7 lg:col-span-7 ${
-              mobilePanelTab === 'equipment'
+              mobilePanelTab === 'equipment' && !(selectedItemDef && selectedItemQty > 0)
                 ? 'hidden [@media(orientation:landscape)_and_(max-height:560px)]:block lg:block'
                 : 'block'
             }`}
@@ -565,15 +638,17 @@ export function InventoryEquipmentView({
               equipped={inventorySave.equipped}
               classId={character.classId}
               categoryFilter={categoryFilter}
+              searchQuery={searchQuery}
+              targetSlotHint={targetSlotHint}
+              selectedItemId={selectedItemId}
               sortMode={sortMode}
-              onFilterChange={(f) => {
+              onFilterChange={handleCategoryFilterChange}
+              onSearchChange={setSearchQuery}
+              onClearSlotHint={() => {
                 onPlayClick();
-                setCategoryFilter(f);
+                setTargetSlotHint(null);
               }}
-              onSortChange={(s) => {
-                onPlayClick();
-                setSortMode(s);
-              }}
+              onSortChange={handleSortModeChange}
               onSelectItem={(item) => {
                 onPlayClick();
                 setSelectedItemId(item.id);
@@ -582,27 +657,6 @@ export function InventoryEquipmentView({
           </div>
         </div>
       </div>
-
-      {/* Item Detail Modal */}
-      {selectedItemDef && selectedItemQty > 0 && (
-        <ItemDetailModal
-          item={selectedItemDef}
-          quantity={selectedItemQty}
-          classId={character.classId}
-          equipped={inventorySave.equipped}
-          currentHp={currentHp}
-          maxHp={totals.maxHp}
-          currentMp={currentMp}
-          maxMp={totals.maxMp}
-          onEquip={handleEquipItem}
-          onUnequip={handleUnequipSlot}
-          onUseConsumable={handleUseConsumable}
-          onClose={() => {
-            onPlayClick();
-            setSelectedItemId(null);
-          }}
-        />
-      )}
     </section>
   );
 }

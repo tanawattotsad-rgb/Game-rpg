@@ -42,7 +42,9 @@ import type {
 } from '../../types/rpg';
 import {
   buyShopItemAndSave,
+  computeCombinedCharacterXp,
   computePlayerGold,
+  loadCombatSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
@@ -98,6 +100,7 @@ export function ShopView({
   const [shopSave, setShopSave] = useState<ShopSaveData>(() =>
     loadShopSaveState(character),
   );
+  const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
   const [totalCombinedXp, setTotalCombinedXp] = useState<number>(() => {
     const worldSave = loadWorldSaveState(
       character,
@@ -107,12 +110,14 @@ export function ShopView({
     const learn = loadLearningProgress(character);
     const quiz = loadQuizSaveState(character);
     const quest = loadQuestSaveState(character);
-    return (
-      worldSave.xp +
-      learn.earnedLearningXp +
-      quiz.totalQuizXpEarned +
-      quest.totalQuestXpEarned
-    );
+    const combat = loadCombatSaveState(character);
+    return computeCombinedCharacterXp({
+      worldXp: worldSave.xp,
+      learningXp: learn.earnedLearningXp,
+      quizXp: quiz.totalQuizXpEarned,
+      questXp: quest.totalQuestXpEarned,
+      combatXp: combat.totalCombatXpEarned,
+    });
   });
 
   const [inventorySave, setInventorySave] = useState<InventorySaveData>(() => {
@@ -124,11 +129,14 @@ export function ShopView({
     const learn = loadLearningProgress(character);
     const quiz = loadQuizSaveState(character);
     const quest = loadQuestSaveState(character);
-    const xpSum =
-      worldSave.xp +
-      learn.earnedLearningXp +
-      quiz.totalQuizXpEarned +
-      quest.totalQuestXpEarned;
+    const combat = loadCombatSaveState(character);
+    const xpSum = computeCombinedCharacterXp({
+      worldXp: worldSave.xp,
+      learningXp: learn.earnedLearningXp,
+      quizXp: quiz.totalQuizXpEarned,
+      questXp: quest.totalQuestXpEarned,
+      combatXp: combat.totalCombatXpEarned,
+    });
     const baseInv = loadInventorySaveState(character, xpSum);
     return syncQuestRewardsToInventory(character, baseInv, quest, xpSum).nextInventory;
   });
@@ -166,11 +174,14 @@ export function ShopView({
     const freshQuiz = loadQuizSaveState(character);
     const freshQuest = loadQuestSaveState(character);
     const freshShop = loadShopSaveState(character);
-    const xpSum =
-      freshWorld.xp +
-      freshLearn.earnedLearningXp +
-      freshQuiz.totalQuizXpEarned +
-      freshQuest.totalQuestXpEarned;
+    const freshCombat = loadCombatSaveState(character);
+    const xpSum = computeCombinedCharacterXp({
+      worldXp: freshWorld.xp,
+      learningXp: freshLearn.earnedLearningXp,
+      quizXp: freshQuiz.totalQuizXpEarned,
+      questXp: freshQuest.totalQuestXpEarned,
+      combatXp: freshCombat.totalCombatXpEarned,
+    });
 
     const loadedInv = loadInventorySaveState(character, xpSum);
     const synced = syncQuestRewardsToInventory(
@@ -181,6 +192,7 @@ export function ShopView({
     );
     setQuestSave(freshQuest);
     setShopSave(freshShop);
+    setCombatSave(freshCombat);
     setTotalCombinedXp(xpSum);
     setInventorySave(synced.nextInventory);
   }, [character]);
@@ -188,7 +200,7 @@ export function ShopView({
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === character.classId) ??
     CHARACTER_CLASSES[0];
-  const playerGold = computePlayerGold(questSave, shopSave);
+  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
   const equippedSet = new Set(
     Object.values(inventorySave.equipped).filter((id): id is string => Boolean(id)),
   );
@@ -290,6 +302,7 @@ export function ShopView({
       effectiveBuyQty,
       txId,
       totalCombinedXp,
+      combatSave,
     );
 
     setShopSave(res.nextShopSave);
@@ -324,6 +337,7 @@ export function ShopView({
       effectiveSellQty,
       txId,
       totalCombinedXp,
+      combatSave,
     );
 
     setShopSave(res.nextShopSave);
@@ -438,8 +452,9 @@ export function ShopView({
                   </span>
                 </div>
                 <div className="text-[11px] text-[#9AA6D6]">
-                  ไอเทมในกระเป๋า {inventorySave.items.length} ชนิด · สวมใส่อยู่{' '}
-                  {equippedSet.size}/5 ช่อง
+                  ไอเทมในกระเป๋า{' '}
+                  {inventorySave.items.filter((e) => !equippedSet.has(e.itemId)).length} ชนิด · สวมใส่อยู่{' '}
+                  {equippedSet.size}/6 ช่อง
                 </div>
               </div>
             </div>

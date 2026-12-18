@@ -1,7 +1,12 @@
 import type {
   CharacterClassId,
+  EquipCategorySlot,
   EquipmentSlotId,
+  EquippedGearMap,
   GameItemDefinition,
+  InventoryCategoryFilter,
+  InventorySortMode,
+  InventoryStackEntry,
   ItemCategory,
   ItemRarity,
   ItemStatBonuses,
@@ -9,14 +14,17 @@ import type {
 
 export const EQUIPMENT_SLOTS: Array<{
   id: EquipmentSlotId;
+  acceptsCategory: EquipCategorySlot;
+  shortLabel: string;
   labelThai: string;
   labelEnglish: string;
 }> = [
-  {id: 'weapon', labelThai: 'อาวุธ (Weapon)', labelEnglish: 'WEAPON'},
-  {id: 'helmet', labelThai: 'หมวก (Helmet)', labelEnglish: 'HELMET'},
-  {id: 'armor', labelThai: 'เกราะ (Armor)', labelEnglish: 'ARMOR'},
-  {id: 'boots', labelThai: 'รองเท้า (Boots)', labelEnglish: 'BOOTS'},
-  {id: 'accessory', labelThai: 'เครื่องประดับ (Accessory)', labelEnglish: 'ACCESSORY'},
+  {id: 'weapon', acceptsCategory: 'weapon', shortLabel: 'WPN', labelThai: 'อาวุธ (Weapon)', labelEnglish: 'WEAPON'},
+  {id: 'armor', acceptsCategory: 'armor', shortLabel: 'ARM', labelThai: 'ชุดเกราะ (Armor)', labelEnglish: 'ARMOR'},
+  {id: 'helmet', acceptsCategory: 'helmet', shortLabel: 'HLM', labelThai: 'หมวก (Helmet)', labelEnglish: 'HELMET'},
+  {id: 'boots', acceptsCategory: 'boots', shortLabel: 'BTS', labelThai: 'รองเท้า (Boots)', labelEnglish: 'BOOTS'},
+  {id: 'accessory1', acceptsCategory: 'accessory', shortLabel: 'ACC 1', labelThai: 'เครื่องประดับ 1 (Accessory 1)', labelEnglish: 'ACCESSORY 1'},
+  {id: 'accessory2', acceptsCategory: 'accessory', shortLabel: 'ACC 2', labelThai: 'เครื่องประดับ 2 (Accessory 2)', labelEnglish: 'ACCESSORY 2'},
 ];
 
 export const ITEM_CATEGORY_LABELS: Record<ItemCategory, string> = {
@@ -27,8 +35,42 @@ export const ITEM_CATEGORY_LABELS: Record<ItemCategory, string> = {
   accessory: 'เครื่องประดับ',
   hp_potion: 'ยาฟื้นฟู HP',
   mp_potion: 'ยาฟื้นฟู MP',
+  material: 'วัตถุดิบ',
+  other: 'อื่น ๆ',
   quest: 'ไอเทมภารกิจ',
 };
+
+export const INVENTORY_BAG_CAPACITY = 30;
+
+export const INVENTORY_CATEGORY_TABS: Array<{
+  id: InventoryCategoryFilter;
+  labelShort: string;
+  labelThai: string;
+}> = [
+  {id: 'all', labelShort: 'All', labelThai: 'ทั้งหมด'},
+  {id: 'weapon', labelShort: 'Weapon', labelThai: 'อาวุธ'},
+  {id: 'armor', labelShort: 'Armor', labelThai: 'ชุดเกราะ'},
+  {id: 'helmet', labelShort: 'Helmet', labelThai: 'หมวก'},
+  {id: 'boots', labelShort: 'Boots', labelThai: 'รองเท้า'},
+  {id: 'accessory', labelShort: 'Accessory', labelThai: 'เครื่องประดับ'},
+  {id: 'consumable', labelShort: 'Consumable', labelThai: 'ยาและใช้งาน'},
+  {id: 'material', labelShort: 'Material', labelThai: 'วัตถุดิบ'},
+  {id: 'other', labelShort: 'Other', labelThai: 'อื่น ๆ'},
+];
+
+export const INVENTORY_SORT_OPTIONS: Array<{
+  id: InventorySortMode;
+  labelThai: string;
+}> = [
+  {id: 'rarity_desc', labelThai: 'ความหายาก: สูง → ต่ำ'},
+  {id: 'rarity_asc', labelThai: 'ความหายาก: ต่ำ → สูง'},
+  {id: 'name_asc', labelThai: 'ชื่อ A-Z / ก-ฮ'},
+  {id: 'name_desc', labelThai: 'ชื่อ Z-A / ฮ-ก'},
+  {id: 'level_asc', labelThai: 'ระดับไอเทม: น้อย → มาก'},
+  {id: 'level_desc', labelThai: 'ระดับไอเทม: มาก → น้อย'},
+  {id: 'atk_desc', labelThai: 'พลังโจมตี (ATK) สูงสุด'},
+  {id: 'def_desc', labelThai: 'พลังป้องกัน (DEF) สูงสุด'},
+];
 
 export const RARITY_STYLES: Record<
   ItemRarity,
@@ -462,6 +504,46 @@ export const ITEM_CATALOG: GameItemDefinition[] = [
     stackable: false,
     statBonuses: {hp: 25, mp: 15, atk: 10, def: 10},
   },
+  // === PHASE 4.7 COMBAT DROPS & COMBAT QUEST ACCESSORIES ===
+  {
+    id: 'eq-acc-guardian',
+    nameThai: 'ตราศิลาผู้พิทักษ์พงไพร',
+    nameEnglish: 'Forest Guardian Crest',
+    iconType: 'guardian_crest',
+    category: 'accessory',
+    equipSlot: 'accessory',
+    allowedClasses: ['warrior', 'mage', 'archer', 'healer'],
+    descriptionThai: 'เครื่องรางดรอปจาก Forest Guardian เสริมพลังชีวิต มานา พลังโจมตี และเกราะอย่างสมดุล',
+    rarity: 'Rare',
+    stackable: false,
+    statBonuses: {hp: 35, mp: 25, atk: 14, def: 12},
+  },
+  {
+    id: 'item-hunter-badge',
+    nameThai: 'ตรานักล่าชายป่า',
+    nameEnglish: 'Frontier Hunter Badge',
+    iconType: 'hunter_badge',
+    category: 'accessory',
+    equipSlot: 'accessory',
+    allowedClasses: ['warrior', 'mage', 'archer', 'healer'],
+    descriptionThai: 'เข็มกลัดประจำหน่วยลาดตระเวนกิลด์ สำหรับผู้ปราบ Slime และ Goblin รอบหมู่บ้าน',
+    rarity: 'Uncommon',
+    stackable: false,
+    statBonuses: {hp: 20, mp: 10, atk: 9, def: 6},
+  },
+  {
+    id: 'item-forest-heart',
+    nameThai: 'หัวใจศิลาพฤกษา',
+    nameEnglish: 'Emerald Forest Heart',
+    iconType: 'guardian_crest',
+    category: 'accessory',
+    equipSlot: 'accessory',
+    allowedClasses: ['warrior', 'mage', 'archer', 'healer'],
+    descriptionThai: 'อัญมณีศักดิ์สิทธิ์ระดับ Epic จากการพิชิต Forest Guardian เสริมพลังต่อสู้รอบด้านขั้นสูง',
+    rarity: 'Epic',
+    stackable: false,
+    statBonuses: {hp: 40, mp: 30, atk: 16, def: 14},
+  },
 ];
 
 export const ITEM_BY_ID = new Map<string, GameItemDefinition>(
@@ -498,6 +580,50 @@ export function formatAllowedClassesThai(item: GameItemDefinition): string {
     return 'ใช้ได้ทุกอาชีพ (All Classes)';
   }
   return item.allowedClasses.map((c) => CLASS_DISPLAY_NAMES[c]).join(', ');
+}
+
+export function getEquipmentSlotMeta(slotId: EquipmentSlotId) {
+  return EQUIPMENT_SLOTS.find((s) => s.id === slotId) ?? EQUIPMENT_SLOTS[0];
+}
+
+export function getAllowedTargetSlotsForItem(
+  item: GameItemDefinition | undefined | null,
+): EquipmentSlotId[] {
+  if (!item?.equipSlot) return [];
+  if (item.equipSlot === 'accessory') {
+    return ['accessory1', 'accessory2'];
+  }
+  return [item.equipSlot];
+}
+
+export function isItemCompatibleWithSlot(
+  item: GameItemDefinition | undefined | null,
+  slotId: EquipmentSlotId,
+): boolean {
+  if (!item?.equipSlot) return false;
+  if (item.equipSlot === 'accessory') {
+    return slotId === 'accessory1' || slotId === 'accessory2';
+  }
+  return item.equipSlot === slotId;
+}
+
+export function findEquippedSlotForItem(
+  equipped: EquippedGearMap,
+  itemId: string,
+): EquipmentSlotId | null {
+  for (const slot of EQUIPMENT_SLOTS) {
+    if (equipped[slot.id] === itemId) {
+      return slot.id;
+    }
+  }
+  return null;
+}
+
+export function getItemDisplayLevel(item: GameItemDefinition): number {
+  if (typeof item.itemLevel === 'number' && item.itemLevel >= 1) {
+    return Math.floor(item.itemLevel);
+  }
+  return RARITY_STYLES[item.rarity]?.rank ?? 1;
 }
 
 /**
@@ -569,4 +695,186 @@ export const QUEST_INVENTORY_GRANTS: Record<
     {itemId: 'item-vanguard-compass', quantity: 1},
     {itemId: 'eq-arm-02', quantity: 1},
   ],
+  'quest-combat-01': [
+    {itemId: 'item-hunter-badge', quantity: 1},
+    {itemId: 'pot-hp-small', quantity: 2},
+  ],
+  'quest-combat-02': [
+    {itemId: 'item-forest-heart', quantity: 1},
+    {itemId: 'pot-mp-medium', quantity: 1},
+  ],
 };
+
+export interface EnrichedInventoryEntry {
+  entry: InventoryStackEntry;
+  def: GameItemDefinition;
+}
+
+export interface InventoryBagMetrics {
+  unequippedEntries: EnrichedInventoryEntry[];
+  totalItemQuantity: number;
+  usedSlots: number;
+  freeSlots: number;
+  capacity: number;
+  categoryCounts: Record<InventoryCategoryFilter, number>;
+}
+
+export function matchesInventoryCategory(
+  def: GameItemDefinition,
+  filter: InventoryCategoryFilter,
+): boolean {
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'weapon':
+      return def.category === 'weapon';
+    case 'armor':
+      return def.category === 'armor';
+    case 'helmet':
+      return def.category === 'helmet';
+    case 'boots':
+      return def.category === 'boots';
+    case 'accessory':
+      return def.category === 'accessory';
+    case 'consumable':
+      return def.category === 'hp_potion' || def.category === 'mp_potion';
+    case 'material':
+      return def.category === 'material';
+    case 'other':
+      return def.category === 'quest' || def.category === 'other';
+  }
+}
+
+/**
+ * Returns unequipped inventory items so gear currently worn in the 6 Equipment slots
+ * is never double-counted as items sitting inside the bag.
+ */
+export function getUnequippedBagEntries(
+  items: InventoryStackEntry[],
+  equipped: EquippedGearMap,
+): EnrichedInventoryEntry[] {
+  const equippedSet = new Set(
+    Object.values(equipped).filter((id): id is string => Boolean(id)),
+  );
+  return items
+    .filter((entry) => entry.quantity > 0 && !equippedSet.has(entry.itemId))
+    .map((entry) => {
+      const def = getItemDefinition(entry.itemId);
+      return def ? {entry, def} : null;
+    })
+    .filter((x): x is EnrichedInventoryEntry => x !== null);
+}
+
+export function computeInventoryBagMetrics(
+  items: InventoryStackEntry[],
+  equipped: EquippedGearMap,
+  capacity: number = INVENTORY_BAG_CAPACITY,
+): InventoryBagMetrics {
+  const unequippedEntries = getUnequippedBagEntries(items, equipped);
+  const usedSlots = unequippedEntries.length;
+  const freeSlots = Math.max(0, capacity - usedSlots);
+  const totalItemQuantity = unequippedEntries.reduce(
+    (sum, item) => sum + item.entry.quantity,
+    0,
+  );
+
+  const categoryCounts: Record<InventoryCategoryFilter, number> = {
+    all: usedSlots,
+    weapon: 0,
+    armor: 0,
+    helmet: 0,
+    boots: 0,
+    accessory: 0,
+    consumable: 0,
+    material: 0,
+    other: 0,
+  };
+
+  for (const {def} of unequippedEntries) {
+    if (matchesInventoryCategory(def, 'weapon')) categoryCounts.weapon += 1;
+    else if (matchesInventoryCategory(def, 'armor')) categoryCounts.armor += 1;
+    else if (matchesInventoryCategory(def, 'helmet')) categoryCounts.helmet += 1;
+    else if (matchesInventoryCategory(def, 'boots')) categoryCounts.boots += 1;
+    else if (matchesInventoryCategory(def, 'accessory')) categoryCounts.accessory += 1;
+    else if (matchesInventoryCategory(def, 'consumable')) categoryCounts.consumable += 1;
+    else if (matchesInventoryCategory(def, 'material')) categoryCounts.material += 1;
+    else categoryCounts.other += 1;
+  }
+
+  return {
+    unequippedEntries,
+    totalItemQuantity,
+    usedSlots,
+    freeSlots,
+    capacity,
+    categoryCounts,
+  };
+}
+
+export function filterAndSortInventoryEntries(
+  entries: EnrichedInventoryEntry[],
+  options: {
+    categoryFilter: InventoryCategoryFilter;
+    searchQuery?: string;
+    targetSlotHint?: EquipmentSlotId | null;
+    sortMode: InventorySortMode;
+  },
+): EnrichedInventoryEntry[] {
+  const {categoryFilter, searchQuery = '', targetSlotHint = null, sortMode} = options;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filtered = entries.filter(({def}) => {
+    if (targetSlotHint) {
+      if (!isItemCompatibleWithSlot(def, targetSlotHint)) return false;
+    } else if (!matchesInventoryCategory(def, categoryFilter)) {
+      return false;
+    }
+
+    if (normalizedQuery.length > 0) {
+      const hayThai = def.nameThai.toLowerCase();
+      const hayEn = def.nameEnglish.toLowerCase();
+      return hayThai.includes(normalizedQuery) || hayEn.includes(normalizedQuery);
+    }
+
+    return true;
+  });
+
+  return [...filtered].sort((a, b) => {
+    const compareNameAsc = () =>
+      a.def.nameEnglish.localeCompare(b.def.nameEnglish, 'en', {sensitivity: 'base'}) ||
+      a.def.nameThai.localeCompare(b.def.nameThai, 'th');
+
+    switch (sortMode) {
+      case 'name_asc':
+        return compareNameAsc();
+      case 'name_desc':
+        return -compareNameAsc();
+      case 'level_asc':
+        return getItemDisplayLevel(a.def) - getItemDisplayLevel(b.def) || compareNameAsc();
+      case 'level_desc':
+        return getItemDisplayLevel(b.def) - getItemDisplayLevel(a.def) || compareNameAsc();
+      case 'rarity_asc':
+        return (
+          RARITY_STYLES[a.def.rarity].rank - RARITY_STYLES[b.def.rarity].rank ||
+          compareNameAsc()
+        );
+      case 'rarity_desc':
+        return (
+          RARITY_STYLES[b.def.rarity].rank - RARITY_STYLES[a.def.rarity].rank ||
+          compareNameAsc()
+        );
+      case 'atk_desc':
+        return (
+          b.def.statBonuses.atk - a.def.statBonuses.atk ||
+          RARITY_STYLES[b.def.rarity].rank - RARITY_STYLES[a.def.rarity].rank ||
+          compareNameAsc()
+        );
+      case 'def_desc':
+        return (
+          b.def.statBonuses.def - a.def.statBonuses.def ||
+          RARITY_STYLES[b.def.rarity].rank - RARITY_STYLES[a.def.rarity].rank ||
+          compareNameAsc()
+        );
+    }
+  });
+}

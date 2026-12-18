@@ -92,6 +92,27 @@ export function QuestItemPixelSprite({
           <rect x="7" y="7" width="2" height="2" fill="#F5B82E" />
         </>
       )}
+
+      {iconType === 'guardian_crest' && (
+        <>
+          <rect x="5" y="1" width="6" height="2" fill="#F5B82E" />
+          <rect x="3" y="3" width="10" height="9" fill="#065F46" />
+          <rect x="4" y="4" width="8" height="7" fill="#10B981" />
+          <rect x="6" y="5" width="4" height="5" fill="#A7F3D0" />
+          <rect x="7" y="6" width="2" height="3" fill="#F5B82E" />
+          <rect x="6" y="12" width="4" height="2" fill="#047857" />
+        </>
+      )}
+
+      {iconType === 'hunter_badge' && (
+        <>
+          <rect x="4" y="2" width="8" height="8" fill="#7C2D12" />
+          <rect x="5" y="3" width="6" height="6" fill="#EA580C" />
+          <rect x="6" y="10" width="4" height="3" fill="#F5B82E" />
+          <rect x="6" y="4" width="4" height="4" fill="#FEF3C7" />
+          <rect x="7" y="5" width="2" height="2" fill="#EF4444" />
+        </>
+      )}
     </svg>
   );
 }

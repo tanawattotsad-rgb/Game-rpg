@@ -16,6 +16,7 @@ const TYPE_LABEL = {
   learning: 'Learning',
   quiz: 'Quiz',
   exploration: 'Explore',
+  combat: 'Combat',
 } as const;
 
 export function NpcQuestPanel({

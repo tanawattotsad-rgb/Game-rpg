@@ -1,4 +1,5 @@
 import {memo, useCallback, useEffect, useRef, useState} from 'react';
+import {MONSTERS} from '../../data/combatData';
 import {VILLAGE_NPCS} from '../../data/npcData';
 import {
   STARTER_VILLAGE_GRID,
@@ -6,7 +7,16 @@ import {
   WORLD_COLS,
   WORLD_ROWS,
 } from '../../data/worldMapData';
-import type {CharacterClassId, NpcDefinition, NpcId, TileType, WorldPositionState} from '../../types/rpg';
+import type {
+  CharacterClassId,
+  MonsterDefinition,
+  MonsterId,
+  NpcDefinition,
+  NpcId,
+  TileType,
+  WorldPositionState,
+} from '../../types/rpg';
+import {MonsterPixelSprite} from '../combat/MonsterPixelSprite';
 import {NpcEntity} from './NpcEntity';
 import {WorldTileSprite} from './PixelWorldSprites';
 import {Player} from './Player';
@@ -34,6 +44,8 @@ interface WorldMapProps {
   nearbyNpcId: NpcId | null;
   talkingNpcId: NpcId | null;
   onTalkNpc: (npc: NpcDefinition) => void;
+  nearbyMonsterId?: MonsterId | null;
+  onEngageMonster?: (monster: MonsterDefinition) => void;
 }
 
 const CAMERA_DAMPING = 10;
@@ -67,6 +79,8 @@ export function WorldMap({
   nearbyNpcId,
   talkingNpcId,
   onTalkNpc,
+  nearbyMonsterId = null,
+  onEngageMonster,
 }: WorldMapProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const cameraLayerRef = useRef<HTMLDivElement | null>(null);
@@ -266,6 +280,41 @@ export function WorldMap({
             onTalkClick={onTalkNpc}
           />
         ))}
+
+        {/* Designated Area Monster Spawns */}
+        {MONSTERS.map((monster) => {
+          const isNear = nearbyMonsterId === monster.id;
+          return (
+            <button
+              key={monster.id}
+              type="button"
+              onClick={() => onEngageMonster?.(monster)}
+              aria-label={`ต่อสู้กับ ${monster.nameThai} (${monster.nameEnglish})`}
+              className="absolute z-10 flex flex-col items-center cursor-pointer group"
+              style={{
+                left: `${monster.spawnX * TILE_PIXEL_SIZE}px`,
+                top: `${monster.spawnY * TILE_PIXEL_SIZE}px`,
+                width: `${TILE_PIXEL_SIZE}px`,
+                height: `${TILE_PIXEL_SIZE}px`,
+              }}
+            >
+              <div
+                className={`-mt-4 px-1 py-[1px] bg-[#0D1021]/90 border text-[8px] font-pixel whitespace-nowrap pointer-events-none ${
+                  isNear ? 'border-[#F5B82E] text-[#FDE68A]' : 'border-[#FB7185] text-[#FECACA]'
+                }`}
+              >
+                {monster.nameEnglish}
+              </div>
+              <div
+                className={`w-10 h-10 pixel-sprite-idle transition-transform ${
+                  isNear ? 'scale-110' : 'group-hover:scale-105'
+                }`}
+              >
+                <MonsterPixelSprite monsterId={monster.id} className="w-full h-full" />
+              </div>
+            </button>
+          );
+        })}
 
         {/* Player Character Sprite */}
         <Player

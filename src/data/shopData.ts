@@ -204,6 +204,9 @@ const EXTRA_SELL_PRICE_BY_ITEM_ID: Record<string, number> = {
   'item-vanguard-compass': 60,
   'item-tome-wisdom': 95,
   'item-arcane-core': 110,
+  'item-hunter-badge': 38,
+  'eq-acc-guardian': 85,
+  'item-forest-heart': 125,
 };
 
 export function getShopListing(itemId: string): ShopListingDefinition | undefined {

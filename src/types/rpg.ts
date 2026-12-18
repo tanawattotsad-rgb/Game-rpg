@@ -10,7 +10,8 @@ export type AppView =
   | 'learning-hub'
   | 'quest-board'
   | 'inventory'
-  | 'shop';
+  | 'shop'
+  | 'battle';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -307,7 +308,7 @@ export interface QuizSaveData {
   updatedAt: string;
 }
 
-export type QuestType = 'learning' | 'quiz' | 'exploration';
+export type QuestType = 'learning' | 'quiz' | 'exploration' | 'combat';
 
 export type QuestDifficulty = 'Easy' | 'Normal' | 'Hard';
 
@@ -320,7 +321,9 @@ export type QuestItemIconType =
   | 'rune'
   | 'core'
   | 'map'
-  | 'compass';
+  | 'compass'
+  | 'guardian_crest'
+  | 'hunter_badge';
 
 export interface QuestRewardItem {
   id: string;
@@ -345,6 +348,10 @@ export interface QuestConditionSpec {
   }>;
   requiredNpcIds?: NpcId[];
   requiredZoneLabels?: string[];
+  requiredMonsterDefeats?: Array<{
+    monsterId: MonsterId;
+    count: number;
+  }>;
 }
 
 export interface QuestDefinition {
@@ -418,14 +425,35 @@ export type ItemCategory =
   | 'accessory'
   | 'hp_potion'
   | 'mp_potion'
+  | 'material'
+  | 'other'
   | 'quest';
+
+export type InventoryCategoryFilter =
+  | 'all'
+  | 'weapon'
+  | 'armor'
+  | 'helmet'
+  | 'boots'
+  | 'accessory'
+  | 'consumable'
+  | 'material'
+  | 'other';
+
+export type EquipCategorySlot =
+  | 'weapon'
+  | 'armor'
+  | 'helmet'
+  | 'boots'
+  | 'accessory';
 
 export type EquipmentSlotId =
   | 'weapon'
-  | 'helmet'
   | 'armor'
+  | 'helmet'
   | 'boots'
-  | 'accessory';
+  | 'accessory1'
+  | 'accessory2';
 
 export type ItemRarity = 'Common' | 'Uncommon' | 'Rare' | 'Epic';
 
@@ -467,7 +495,8 @@ export interface GameItemDefinition {
   nameEnglish: string;
   iconType: ItemPixelIconType;
   category: ItemCategory;
-  equipSlot?: EquipmentSlotId;
+  equipSlot?: EquipCategorySlot;
+  itemLevel?: number;
   allowedClasses?: CharacterClassId[];
   descriptionThai: string;
   rarity: ItemRarity;
@@ -482,7 +511,7 @@ export interface GameItemDefinition {
 export interface InventoryStackEntry {
   itemId: string;
   quantity: number;
-  source: 'starter' | 'quest' | 'shop' | 'system';
+  source: 'starter' | 'quest' | 'shop' | 'combat' | 'system';
   acquiredAt: string;
 }
 
@@ -511,7 +540,20 @@ export interface InventorySaveData {
   updatedAt: string;
 }
 
-export type InventorySortMode = 'default' | 'rarity' | 'name' | 'quantity';
+export type InventorySortMode =
+  | 'name_asc'
+  | 'name_desc'
+  | 'level_asc'
+  | 'level_desc'
+  | 'rarity_asc'
+  | 'rarity_desc'
+  | 'atk_desc'
+  | 'def_desc';
+
+export interface InventoryUiPreferences {
+  categoryFilter: InventoryCategoryFilter;
+  sortMode: InventorySortMode;
+}
 
 export type ShopCategoryId =
   | 'weapon'
@@ -577,4 +619,125 @@ export interface ShopTradeResult {
   nextGold: number;
   transaction?: ShopTransactionRecord;
 }
+
+export type MonsterId =
+  | 'slime'
+  | 'goblin'
+  | 'wolf'
+  | 'skeleton'
+  | 'forest_guardian';
+
+export type MonsterDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Boss';
+
+export interface EnemyAttackPattern {
+  id: string;
+  nameThai: string;
+  nameEnglish: string;
+  powerMultiplier: number;
+  windupMs: number;
+  recoveryMs: number;
+  critChanceBonus: number;
+}
+
+export interface MonsterDefinition {
+  id: MonsterId;
+  nameThai: string;
+  nameEnglish: string;
+  titleThai: string;
+  difficulty: MonsterDifficulty;
+  recommendedLevel: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  expReward: number;
+  goldReward: number;
+  dropItemId: string;
+  fallbackDropItemId?: string;
+  zoneNameThai: string;
+  spawnX: number;
+  spawnY: number;
+  accentHex: string;
+  descriptionThai: string;
+  attackPatterns: EnemyAttackPattern[];
+}
+
+export type CombatSkillEffectType =
+  | 'damage'
+  | 'heavy_damage'
+  | 'defense_stance'
+  | 'pierce_damage'
+  | 'multi_hit'
+  | 'heal_self'
+  | 'holy_burst_heal';
+
+export interface CombatSkillDefinition {
+  id: string;
+  classId: CharacterClassId;
+  nameEnglish: string;
+  nameThai: string;
+  descriptionThai: string;
+  mpCost: number;
+  cooldownMs: number;
+  powerMultiplier: number;
+  hitCount: number;
+  critChanceBonus: number;
+  ignoreDefFraction?: number;
+  healHpAmount?: number;
+  healHpScalingAtk?: number;
+  defenseBuffPercent?: number;
+  defenseBuffDurationMs?: number;
+  effectType: CombatSkillEffectType;
+  accentHex: string;
+}
+
+export type BattleStatus = 'fighting' | 'victory' | 'defeat' | 'escaped';
+
+export type EnemyAiPhase = 'idle' | 'telegraph' | 'recovering';
+
+export interface DamageCalculationResult {
+  totalDamage: number;
+  perHitDamages: number[];
+  isCritical: boolean;
+  mitigatedByDefense: number;
+}
+
+export interface BattleLogEntry {
+  id: string;
+  actor: 'hero' | 'monster' | 'system';
+  messageThai: string;
+  timestampMs: number;
+}
+
+export interface BattleCompletionRecord {
+  battleId: string;
+  monsterId: MonsterId;
+  monsterNameThai: string;
+  outcome: 'victory' | 'defeat' | 'escaped';
+  heroLevelAtEnd: number;
+  heroHpRemaining: number;
+  heroMpRemaining: number;
+  expEarned: number;
+  goldEarned: number;
+  droppedItemId: string | null;
+  droppedItemNameThai: string | null;
+  durationMs: number;
+  completedAt: string;
+}
+
+export interface CombatSaveData {
+  version: 1;
+  characterId: string;
+  classId: CharacterClassId;
+  callsign: string;
+  processedBattleIds: string[];
+  defeatedCountsByMonsterId: Record<MonsterId, number>;
+  totalBattlesWon: number;
+  totalBattlesLost: number;
+  totalBattlesEscaped: number;
+  totalCombatXpEarned: number;
+  totalCombatGoldEarned: number;
+  battleHistory: BattleCompletionRecord[];
+  updatedAt: string;
+}
+
 

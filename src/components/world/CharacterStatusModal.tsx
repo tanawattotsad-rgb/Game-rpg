@@ -264,7 +264,7 @@ export function CharacterStatusModal({
               <div className="p-3 bg-[#0D1021] border-2 border-[#27305F] space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-pixel text-[10px] text-[#38BDF8]">
-                    EQUIPPED GEAR · 5 CHANNELS
+                    EQUIPPED GEAR · 6 SLOTS
                   </span>
                   {onOpenInventory && (
                     <button

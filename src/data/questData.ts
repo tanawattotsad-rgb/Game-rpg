@@ -1,4 +1,5 @@
 import type {
+  CombatSaveData,
   LearningProgressData,
   NpcId,
   QuestChecklistStep,
@@ -9,6 +10,7 @@ import type {
   QuizSaveData,
   WorldSaveData,
 } from '../types/rpg';
+import {MONSTERS} from './combatData';
 import {LEARNING_SUBJECTS} from './learningData';
 import {SUBJECT_QUIZZES} from './quizData';
 
@@ -30,6 +32,10 @@ const LESSON_LOOKUP = new Map(
 
 const QUIZ_LOOKUP = new Map(
   SUBJECT_QUIZZES.map((quiz) => [quiz.id, quiz]),
+);
+
+const MONSTER_LOOKUP = new Map(
+  MONSTERS.map((monster) => [monster.id, monster]),
 );
 
 /**
@@ -228,6 +234,64 @@ export const STARTER_QUESTS: QuestDefinition[] = [
       },
     },
   },
+  {
+    id: 'quest-combat-01',
+    titleThai: 'ลาดตระเวนชายป่าหมู่บ้าน',
+    titleEnglish: 'Frontier Patrol Battle',
+    descriptionThai:
+      'ช่วยหัวหน้ากิลด์ไครอนลดจำนวนมอนสเตอร์ที่ป้วนเปี้ยนรอบหมู่บ้านด้วยการเอาชนะ Slime และ Goblin อย่างน้อยชนิดละ 1 ตัว',
+    difficulty: 'Easy',
+    type: 'combat',
+    conditionSummaryThai: 'เอาชนะ Slime 1 ตัว และ Goblin 1 ตัว ในระบบ Combat',
+    giverNpcId: 'questmaster',
+    conditions: {
+      requiredMonsterDefeats: [
+        {monsterId: 'slime', count: 1},
+        {monsterId: 'goblin', count: 1},
+      ],
+    },
+    rewards: {
+      xp: 65,
+      gold: 80,
+      item: {
+        id: 'item-hunter-badge',
+        nameThai: 'ตรานักล่าชายป่า',
+        nameEnglish: 'Frontier Hunter Badge',
+        descriptionThai: 'เข็มกลัดประจำหน่วยลาดตระเวนกิลด์ สำหรับผู้ปราบ Slime และ Goblin รอบหมู่บ้าน',
+        rarity: 'Rare',
+        iconType: 'hunter_badge',
+      },
+    },
+  },
+  {
+    id: 'quest-combat-02',
+    titleThai: 'พิชิตผู้พิทักษ์แห่งพงไพร',
+    titleEnglish: 'Conquer Forest Guardian',
+    descriptionThai:
+      'ทดสอบฝีมือการต่อสู้และการจัดชุดอุปกรณ์ขั้นสูงด้วยการเอาชนะ Wolf และมินิบอส Forest Guardian',
+    difficulty: 'Hard',
+    type: 'combat',
+    conditionSummaryThai: 'เอาชนะ Wolf 1 ตัว และ Forest Guardian (Boss) 1 ตัว',
+    giverNpcId: 'questmaster',
+    conditions: {
+      requiredMonsterDefeats: [
+        {monsterId: 'wolf', count: 1},
+        {monsterId: 'forest_guardian', count: 1},
+      ],
+    },
+    rewards: {
+      xp: 130,
+      gold: 160,
+      item: {
+        id: 'item-forest-heart',
+        nameThai: 'หัวใจศิลาพฤกษา',
+        nameEnglish: 'Emerald Forest Heart',
+        descriptionThai: 'อัญมณีศักดิ์สิทธิ์ระดับ Epic จากการพิชิต Forest Guardian',
+        rarity: 'Epic',
+        iconType: 'guardian_crest',
+      },
+    },
+  },
 ];
 
 export function getQuestById(questId: string): QuestDefinition | undefined {
@@ -235,7 +299,7 @@ export function getQuestById(questId: string): QuestDefinition | undefined {
 }
 
 /**
- * Pure quest evaluator that strictly checks real Learning, Quiz, and World progression.
+ * Pure quest evaluator that strictly checks real Learning, Quiz, World, and Combat progression.
  */
 export function evaluateQuestProgress(
   quest: QuestDefinition,
@@ -243,6 +307,7 @@ export function evaluateQuestProgress(
   learningProgress: LearningProgressData,
   quizSave: QuizSaveData,
   worldSave: WorldSaveData,
+  combatSave?: CombatSaveData,
 ): QuestEvaluationResult {
   const checklist: QuestChecklistStep[] = [];
 
@@ -298,6 +363,21 @@ export function evaluateQuestProgress(
     }
   }
 
+  if (quest.conditions.requiredMonsterDefeats) {
+    for (const req of quest.conditions.requiredMonsterDefeats) {
+      const defeatedCount = combatSave?.defeatedCountsByMonsterId?.[req.monsterId] ?? 0;
+      const monster = MONSTER_LOOKUP.get(req.monsterId);
+      const done = defeatedCount >= req.count;
+      checklist.push({
+        id: `monster-${req.monsterId}`,
+        labelThai: monster
+          ? `ปราบ ${monster.nameEnglish} (${monster.nameThai}) ${Math.min(defeatedCount, req.count)}/${req.count}`
+          : `ปราบมอนสเตอร์ ${req.monsterId} (${defeatedCount}/${req.count})`,
+        done,
+      });
+    }
+  }
+
   const targetCount = Math.max(1, checklist.length);
   const currentCount = checklist.filter((step) => step.done).length;
   const isConditionMet = checklist.length > 0 && currentCount === checklist.length;
@@ -326,8 +406,16 @@ export function evaluateAllQuests(
   learningProgress: LearningProgressData,
   quizSave: QuizSaveData,
   worldSave: WorldSaveData,
+  combatSave?: CombatSaveData,
 ): QuestEvaluationResult[] {
   return STARTER_QUESTS.map((quest) =>
-    evaluateQuestProgress(quest, questSave, learningProgress, quizSave, worldSave),
+    evaluateQuestProgress(
+      quest,
+      questSave,
+      learningProgress,
+      quizSave,
+      worldSave,
+      combatSave,
+    ),
   );
 }

@@ -9,8 +9,10 @@ import {
   Save,
   ScrollText,
   Shield,
+  Swords,
 } from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {findNearestMonsterSpawn} from '../../data/combatData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
 import {findNearestInteractableNpc, VILLAGE_NPCS} from '../../data/npcData';
 import {evaluateAllQuests} from '../../data/questData';
@@ -20,9 +22,12 @@ import {
   INITIAL_WORLD_POSITION,
 } from '../../data/worldMapData';
 import type {
+  CombatSaveData,
   Direction,
   InventorySaveData,
   LearningProgressData,
+  MonsterDefinition,
+  MonsterId,
   MovementVector,
   NpcDefinition,
   NpcId,
@@ -41,7 +46,9 @@ import {
 import {
   acceptQuestAndSave,
   claimQuestRewardAndSave,
+  computeCombinedCharacterXp,
   computePlayerGold,
+  loadCombatSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadMiniMapOpen,
@@ -56,6 +63,7 @@ import {
 } from '../../utils/storage';
 import {useScreenOrientation} from '../../utils/useScreenOrientation';
 import {resolveWorldMovement} from '../../utils/worldPhysics';
+import {MonsterEncounterModal} from '../combat/MonsterEncounterModal';
 import {PixelImage, PixelSpeakerIcon} from '../PixelArtIcons';
 import {NpcQuestPanel} from '../quest/NpcQuestPanel';
 import {PixelCoinIcon} from '../quest/QuestIconSprite';
@@ -76,6 +84,7 @@ interface GameWorldProps {
   onOpenQuestBoard: () => void;
   onOpenInventory: () => void;
   onOpenShop: () => void;
+  onOpenBattle: (monsterId: MonsterId) => void;
   onStepSound: () => void;
   onBumpSound: () => void;
   onLevelUpSound?: () => void;
@@ -127,6 +136,7 @@ export function GameWorld({
   onOpenQuestBoard,
   onOpenInventory,
   onOpenShop,
+  onOpenBattle,
   onStepSound,
   onBumpSound,
   onLevelUpSound,
@@ -149,16 +159,21 @@ export function GameWorld({
   const [questSave, setQuestSave] = useState<QuestSaveData>(() =>
     loadQuestSaveState(character),
   );
-  const [shopSave, setShopSave] = useState<ShopSaveData>(() =>
+  const [shopSave] = useState<ShopSaveData>(() =>
     loadShopSaveState(character),
+  );
+  const [combatSave] = useState<CombatSaveData>(() =>
+    loadCombatSaveState(character),
   );
 
   const [xp, setXp] = useState<number>(() => initialSave.xp);
-  const initialCombinedXp =
-    initialSave.xp +
-    learningProgress.earnedLearningXp +
-    quizSave.totalQuizXpEarned +
-    questSave.totalQuestXpEarned;
+  const initialCombinedXp = computeCombinedCharacterXp({
+    worldXp: initialSave.xp,
+    learningXp: learningProgress.earnedLearningXp,
+    quizXp: quizSave.totalQuizXpEarned,
+    questXp: questSave.totalQuestXpEarned,
+    combatXp: combatSave.totalCombatXpEarned,
+  });
 
   const [inventorySave, setInventorySave] = useState<InventorySaveData>(() => {
     const loadedInv = loadInventorySaveState(character, initialCombinedXp);
@@ -196,13 +211,15 @@ export function GameWorld({
   const [activeNpc, setActiveNpc] = useState<NpcDefinition | null>(null);
   const [dialogueLineIndex, setDialogueLineIndex] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [encounterModalOpen, setEncounterModalOpen] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState('');
   const [npcQuestFeedback, setNpcQuestFeedback] = useState('');
 
   const academyBonusXp =
     learningProgress.earnedLearningXp +
     quizSave.totalQuizXpEarned +
-    questSave.totalQuestXpEarned;
+    questSave.totalQuestXpEarned +
+    combatSave.totalCombatXpEarned;
 
   const {base: progression, totals} = computeEffectiveCharacterStats(
     character.classId,
@@ -239,7 +256,10 @@ export function GameWorld({
   const nearbyNpc = findNearestInteractableNpc(playerPos.x, playerPos.y);
   const nearbyNpcRef = useRef<NpcDefinition | null>(nearbyNpc);
   nearbyNpcRef.current = nearbyNpc;
-  isDialogueOpenRef.current = activeNpc !== null || statusOpen;
+  const nearbyMonster = findNearestMonsterSpawn(playerPos.x, playerPos.y);
+  const nearbyMonsterRef = useRef<MonsterDefinition | null>(nearbyMonster);
+  nearbyMonsterRef.current = nearbyMonster;
+  isDialogueOpenRef.current = activeNpc !== null || statusOpen || encounterModalOpen;
   talkedNpcIdsRef.current = talkedNpcIds;
   xpRef.current = xp;
   academyBonusXpRef.current = academyBonusXp;
@@ -562,10 +582,18 @@ export function GameWorld({
         return;
       }
 
-      if ((e.key === 'e' || e.key === 'E' || e.key === 'Enter' || e.key === ' ') && nearbyNpcRef.current) {
-        e.preventDefault();
-        handleOpenDialogue(nearbyNpcRef.current);
-        return;
+      if (e.key === 'e' || e.key === 'E' || e.key === 'Enter' || e.key === ' ') {
+        if (nearbyNpcRef.current) {
+          e.preventDefault();
+          handleOpenDialogue(nearbyNpcRef.current);
+          return;
+        }
+        if (nearbyMonsterRef.current) {
+          e.preventDefault();
+          persistWorldSave('auto');
+          onOpenBattle(nearbyMonsterRef.current.id);
+          return;
+        }
       }
 
       if (!moveKeys.has(e.key)) return;
@@ -595,7 +623,7 @@ export function GameWorld({
       window.removeEventListener('blur', handleBlurOrHide);
       document.removeEventListener('visibilitychange', handleBlurOrHide);
     };
-  }, [handleOpenDialogue]);
+  }, [handleOpenDialogue, onOpenBattle, persistWorldSave]);
 
   // Smooth 60fps Delta-Time Movement + Collision Resolution Loop
   useEffect(() => {
@@ -706,7 +734,7 @@ export function GameWorld({
   };
 
   const isDialogueOpen = activeNpc !== null;
-  const isUiLocked = isDialogueOpen || statusOpen;
+  const isUiLocked = isDialogueOpen || statusOpen || encounterModalOpen;
   const isMoving = !isUiLocked && (activeVector.dx !== 0 || activeVector.dy !== 0);
   const zoneLabel = getZoneLabelAt(playerPos.x, playerPos.y);
 
@@ -745,6 +773,7 @@ export function GameWorld({
     learningProgress,
     quizSave,
     currentWorldSnapshot,
+    combatSave,
   );
   const readyToClaimCount = questEvaluations.filter((e) => e.status === 'completed').length;
 
@@ -771,6 +800,7 @@ export function GameWorld({
       learningProgress,
       quizSave,
       currentWorldSnapshot,
+      combatSave,
     );
     if (!res.claimedNow) {
       onBumpSound();
@@ -785,7 +815,8 @@ export function GameWorld({
     const updatedBonusXp =
       learningProgress.earnedLearningXp +
       quizSave.totalQuizXpEarned +
-      res.nextSave.totalQuestXpEarned;
+      res.nextSave.totalQuestXpEarned +
+      combatSave.totalCombatXpEarned;
     academyBonusXpRef.current = updatedBonusXp;
 
     const syncedInv = syncQuestRewardsToInventory(
@@ -822,7 +853,7 @@ export function GameWorld({
     );
   };
 
-  const playerGold = computePlayerGold(questSave, shopSave);
+  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
   const hpPct = Math.max(0, Math.min(100, Math.round((currentHp / totals.maxHp) * 100)));
   const mpPct = Math.max(0, Math.min(100, Math.round((currentMp / totals.maxMp) * 100)));
 
@@ -1099,6 +1130,22 @@ export function GameWorld({
 
               <button
                 type="button"
+                onClick={() => {
+                  onStepSound();
+                  pressedKeysRef.current.clear();
+                  touchVecRef.current = {dx: 0, dy: 0};
+                  setTouchVector({dx: 0, dy: 0});
+                  setActiveVector({dx: 0, dy: 0});
+                  setEncounterModalOpen(true);
+                }}
+                className="pixel-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-bold border-[#FB7185] text-[#FECACA] cursor-pointer"
+              >
+                <Swords className="w-3.5 h-3.5 text-[#FB7185] shrink-0" />
+                <span>Battle Arena</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleOpenStatus}
                 className="pixel-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-bold cursor-pointer"
               >
@@ -1196,6 +1243,11 @@ export function GameWorld({
               nearbyNpcId={nearbyNpc?.id ?? null}
               talkingNpcId={activeNpc?.id ?? null}
               onTalkNpc={handleOpenDialogue}
+              nearbyMonsterId={nearbyMonster?.id ?? null}
+              onEngageMonster={(monster) => {
+                persistWorldSave('auto');
+                onOpenBattle(monster.id);
+              }}
             />
 
             {/* Responsive Toggleable Mini Map */}
@@ -1209,7 +1261,7 @@ export function GameWorld({
             />
 
             {/* Landscape Top-Center Save/Collision Toast Overlay (Never blocks player or controls) */}
-            {(saveNotice || (bumpNotice && !nearbyNpc)) && !isUiLocked && (
+            {(saveNotice || (bumpNotice && !nearbyNpc && !nearbyMonster)) && !isUiLocked && (
               <div className="hidden [@media(orientation:landscape)_and_(max-height:560px)]:flex items-center gap-1.5 absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-30 max-w-[52%] px-2.5 py-1 bg-[#0D1021]/92 border border-[#F5B82E] text-[11px] text-[#FDE68A] shadow-lg pointer-events-none">
                 {saveNotice ? (
                   <>
@@ -1243,6 +1295,23 @@ export function GameWorld({
             {/* Mobile Landscape Bottom-Right Ergonomic Thumb Action Cluster */}
             <div className="hidden [@media(orientation:landscape)_and_(max-height:560px)]:flex flex-col items-end gap-1 absolute bottom-1.5 right-1.5 sm:bottom-2.5 sm:right-2.5 z-30">
               <div className="flex items-center gap-1 sm:gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStepSound();
+                    pressedKeysRef.current.clear();
+                    touchVecRef.current = {dx: 0, dy: 0};
+                    setTouchVector({dx: 0, dy: 0});
+                    setActiveVector({dx: 0, dy: 0});
+                    setEncounterModalOpen(true);
+                  }}
+                  aria-label="Battle Arena"
+                  className="pixel-btn-secondary inline-flex items-center gap-1 px-2 sm:px-2.5 min-w-[44px] min-h-[42px] sm:min-h-[44px] text-[11px] font-bold border-[#FB7185] text-[#FECACA] shadow-lg cursor-pointer"
+                >
+                  <Swords className="w-4 h-4 text-[#FB7185] shrink-0" />
+                  <span>Battle</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1309,6 +1378,18 @@ export function GameWorld({
                   <MessageSquare className="w-4 h-4 shrink-0" />
                   <span>พูดคุย · {nearbyNpc.name}</span>
                 </button>
+              ) : nearbyMonster && !isUiLocked ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    persistWorldSave('auto');
+                    onOpenBattle(nearbyMonster.id);
+                  }}
+                  className="pixel-btn-primary inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 min-h-[44px] sm:min-h-[48px] text-xs font-bold shadow-2xl whitespace-nowrap cursor-pointer"
+                >
+                  <Swords className="w-4 h-4 shrink-0" />
+                  <span>ต่อสู้ · {nearbyMonster.nameThai}</span>
+                </button>
               ) : (
                 <div className="px-2 py-1 bg-[#0D1021]/85 border border-[#344075] text-[9px] font-pixel text-[#9AA6D6] tabular-nums pointer-events-none">
                   X:{Math.round(playerPos.x)} Y:{Math.round(playerPos.y)} ·{' '}
@@ -1317,7 +1398,7 @@ export function GameWorld({
               )}
             </div>
 
-            {/* Portrait / Desktop Floating "พูดคุย" Prompt Button when near an NPC */}
+            {/* Portrait / Desktop Floating "พูดคุย" or "ต่อสู้" Prompt Button */}
             {nearbyNpc && !isUiLocked && (
               <div className="[@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30">
                 <button
@@ -1331,8 +1412,24 @@ export function GameWorld({
               </div>
             )}
 
+            {!nearbyNpc && nearbyMonster && !isUiLocked && (
+              <div className="[@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30">
+                <button
+                  type="button"
+                  onClick={() => {
+                    persistWorldSave('auto');
+                    onOpenBattle(nearbyMonster.id);
+                  }}
+                  className="pixel-btn-primary inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold shadow-xl whitespace-nowrap cursor-pointer"
+                >
+                  <Swords className="w-4 h-4 shrink-0" />
+                  <span>ต่อสู้ · {nearbyMonster.nameThai} ({nearbyMonster.nameEnglish})</span>
+                </button>
+              </div>
+            )}
+
             {/* Portrait / Desktop Collision Feedback Strip */}
-            {bumpNotice && !nearbyNpc && !isUiLocked && (
+            {bumpNotice && !nearbyNpc && !nearbyMonster && !isUiLocked && (
               <div className="[@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 bg-[#0D1021]/95 border-2 border-[#F5B82E] text-xs text-[#FDE68A] whitespace-nowrap shadow-lg">
                 {bumpNotice}
               </div>
@@ -1428,6 +1525,23 @@ export function GameWorld({
             onOpenInventory();
           }}
           onClose={handleCloseStatus}
+        />
+      )}
+
+      {/* Monster Battle Zones Encounter Selector Modal */}
+      {encounterModalOpen && (
+        <MonsterEncounterModal
+          heroLevel={progression.level}
+          combatSave={combatSave}
+          onStartBattle={(monsterId) => {
+            setEncounterModalOpen(false);
+            persistWorldSave('auto');
+            onOpenBattle(monsterId);
+          }}
+          onClose={() => {
+            onStepSound();
+            setEncounterModalOpen(false);
+          }}
         />
       )}
     </section>

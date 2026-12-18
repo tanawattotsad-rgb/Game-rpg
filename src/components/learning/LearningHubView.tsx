@@ -21,6 +21,8 @@ import type {
 } from '../../types/rpg';
 import {computeCharacterProgression} from '../../utils/characterProgression';
 import {
+  computeCombinedCharacterXp,
+  loadCombatSaveState,
   loadLearningProgress,
   loadQuestSaveState,
   loadQuizSaveState,
@@ -60,6 +62,7 @@ export function LearningHubView({
     loadQuizSaveState(character),
   );
   const [questSave, setQuestSave] = useState(() => loadQuestSaveState(character));
+  const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
   const [subView, setSubView] = useState<LearningSubView>('hub');
   const [activeSubjectId, setActiveSubjectId] = useState<SubjectId | null>(null);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
@@ -68,6 +71,7 @@ export function LearningHubView({
     setLearningProgress(loadLearningProgress(character));
     setQuizSave(loadQuizSaveState(character));
     setQuestSave(loadQuestSaveState(character));
+    setCombatSave(loadCombatSaveState(character));
     setSubView('hub');
     setActiveSubjectId(null);
     setActiveLessonId(null);
@@ -81,8 +85,13 @@ export function LearningHubView({
 
   const academyEarnedXp =
     learningProgress.earnedLearningXp + quizSave.totalQuizXpEarned;
-  const totalCombinedXp =
-    worldSave.xp + academyEarnedXp + questSave.totalQuestXpEarned;
+  const totalCombinedXp = computeCombinedCharacterXp({
+    worldXp: worldSave.xp,
+    learningXp: learningProgress.earnedLearningXp,
+    quizXp: quizSave.totalQuizXpEarned,
+    questXp: questSave.totalQuestXpEarned,
+    combatXp: combatSave.totalCombatXpEarned,
+  });
   const progression = computeCharacterProgression(character.classId, totalCombinedXp);
 
   const classInfo =
@@ -198,11 +207,13 @@ export function LearningHubView({
     );
     setQuizSave(result.nextSave);
 
-    const updatedTotalXp =
-      worldSave.xp +
-      learningProgress.earnedLearningXp +
-      result.nextSave.totalQuizXpEarned +
-      questSave.totalQuestXpEarned;
+    const updatedTotalXp = computeCombinedCharacterXp({
+      worldXp: worldSave.xp,
+      learningXp: learningProgress.earnedLearningXp,
+      quizXp: result.nextSave.totalQuizXpEarned,
+      questXp: questSave.totalQuestXpEarned,
+      combatXp: combatSave.totalCombatXpEarned,
+    });
 
     return {
       xpEarnedThisAttempt: result.xpEarnedThisAttempt,

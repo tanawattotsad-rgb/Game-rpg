@@ -1,4 +1,8 @@
-import {getItemDefinition, isItemCompatibleWithClass} from '../data/itemData';
+import {
+  getItemDefinition,
+  isItemCompatibleWithClass,
+  isItemCompatibleWithSlot,
+} from '../data/itemData';
 import {CHARACTER_CLASSES, LEVEL_PROGRESSION_TIERS} from '../data/landingData';
 import type {
   CharacterClassId,
@@ -88,14 +92,15 @@ export function computeCharacterProgression(
 
 const GEAR_SLOTS: EquipmentSlotId[] = [
   'weapon',
-  'helmet',
   'armor',
+  'helmet',
   'boots',
-  'accessory',
+  'accessory1',
+  'accessory2',
 ];
 
 /**
- * Purely sums bonuses across the 5 distinct equipment slots without double counting.
+ * Purely sums bonuses across the 6 distinct equipment slots without double counting.
  */
 export function computeEquipmentStatBonuses(
   classId: CharacterClassId,
@@ -112,7 +117,7 @@ export function computeEquipmentStatBonuses(
     const itemId = equipped[slot];
     if (!itemId || seenItemIds.has(itemId)) continue;
     const item = getItemDefinition(itemId);
-    if (!item || item.equipSlot !== slot) continue;
+    if (!item || !isItemCompatibleWithSlot(item, slot)) continue;
     if (!isItemCompatibleWithClass(item, classId)) continue;
 
     seenItemIds.add(itemId);

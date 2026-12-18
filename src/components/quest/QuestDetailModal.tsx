@@ -1,6 +1,6 @@
 import {CheckCircle2, Circle, Sparkles, X} from 'lucide-react';
 import {useEffect} from 'react';
-import type {QuestEvaluationResult} from '../../types/rpg';
+import type {QuestEvaluationResult, QuestType} from '../../types/rpg';
 import {PixelCoinIcon, QuestItemPixelSprite} from './QuestIconSprite';
 
 interface QuestDetailModalProps {
@@ -10,11 +10,12 @@ interface QuestDetailModalProps {
   onClose: () => void;
 }
 
-const TYPE_META = {
+const TYPE_META: Record<QuestType, {label: string; color: string}> = {
   learning: {label: 'Learning Quest', color: '#2EE59D'},
   quiz: {label: 'Quiz Quest', color: '#38BDF8'},
   exploration: {label: 'Exploration Quest', color: '#A78BFA'},
-} as const;
+  combat: {label: 'Combat Quest', color: '#FB7185'},
+};
 
 const DIFFICULTY_META = {
   Easy: {label: 'Easy (เริ่มต้น)', color: '#2EE59D'},

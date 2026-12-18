@@ -42,11 +42,17 @@ const GameWorld = lazy(() =>
     default: m.GameWorld,
   })),
 );
+const BattleArenaView = lazy(() =>
+  import('./components/combat/BattleArenaView').then((m) => ({
+    default: m.BattleArenaView,
+  })),
+);
 import type {
   AdventurerProfile,
   AppView,
   CharacterClassId,
   CharacterClassInfo,
+  MonsterId,
   SavedCharacterRecord,
 } from './types/rpg';
 import {
@@ -75,6 +81,8 @@ export default function App() {
   const [activeView, setActiveView] = useState<AppView>(() =>
     loadActiveView(loadSavedCharacter() !== null),
   );
+  const [activeBattleMonsterId, setActiveBattleMonsterId] =
+    useState<MonsterId>('slime');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const {isMobileLandscape, isMobilePortrait, requestLandscapeMode} = useScreenOrientation();
 
@@ -149,6 +157,16 @@ export default function App() {
       return;
     }
     navigateToView('shop');
+  };
+
+  const handleEnterBattle = (monsterId: MonsterId = 'slime') => {
+    playSelectSfx(soundEnabled);
+    if (!savedCharacter) {
+      navigateToView('character-select');
+      return;
+    }
+    setActiveBattleMonsterId(monsterId);
+    navigateToView('battle');
   };
 
   const handleNavigateHomeSection = (sectionId: string) => {
@@ -248,8 +266,10 @@ export default function App() {
     activeView === 'learning-hub' ||
     activeView === 'quest-board' ||
     activeView === 'inventory' ||
-    activeView === 'shop';
-  const hideNavbarForWorldCockpit = isMobileLandscape && activeView === 'pixel-world';
+    activeView === 'shop' ||
+    activeView === 'battle';
+  const hideNavbarForWorldCockpit =
+    isMobileLandscape && (activeView === 'pixel-world' || activeView === 'battle');
 
   return (
     <div className="min-h-dvh-safe flex flex-col bg-[#0D1021] text-[#F4F6FF] overflow-x-clip">
@@ -323,6 +343,13 @@ export default function App() {
                       className="font-pixel text-[11px] text-[#FB923C] hover:underline py-1 min-h-[36px] cursor-pointer"
                     >
                       Merchant Shop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEnterBattle('slime')}
+                      className="font-pixel text-[11px] text-[#FB7185] hover:underline py-1 min-h-[36px] cursor-pointer"
+                    >
+                      Combat Arena
                     </button>
                     <button
                       type="button"
@@ -422,6 +449,7 @@ export default function App() {
             onOpenQuestBoard={handleEnterQuestBoard}
             onOpenInventory={handleEnterInventory}
             onOpenShop={handleEnterShop}
+            onOpenBattle={handleEnterBattle}
             onStepSound={() => playClickSfx(soundEnabled)}
             onBumpSound={() => playErrorSfx(soundEnabled)}
             onLevelUpSound={() => playLevelUpSfx(soundEnabled)}
@@ -487,6 +515,25 @@ export default function App() {
             onPlayError={() => playErrorSfx(soundEnabled)}
           />
         )}
+
+        {activeView === 'battle' && savedCharacter && (
+          <BattleArenaView
+            character={savedCharacter}
+            monsterId={activeBattleMonsterId}
+            onSelectMonster={(nextMonsterId) => setActiveBattleMonsterId(nextMonsterId)}
+            onBackToWorld={() => {
+              playClickSfx(soundEnabled);
+              navigateToView('pixel-world');
+            }}
+            onOpenInventory={handleEnterInventory}
+            onOpenQuestBoard={handleEnterQuestBoard}
+            onPlayAttackSound={() => playSelectSfx(soundEnabled)}
+            onPlayHitSound={() => playErrorSfx(soundEnabled)}
+            onPlayVictorySound={() => playLevelUpSfx(soundEnabled)}
+            onPlayDefeatSound={() => playErrorSfx(soundEnabled)}
+            onPlayClick={() => playClickSfx(soundEnabled)}
+          />
+        )}
         </Suspense>
       </main>
 
@@ -494,7 +541,8 @@ export default function App() {
         activeView !== 'learning-hub' &&
         activeView !== 'quest-board' &&
         activeView !== 'inventory' &&
-        activeView !== 'shop' && (
+        activeView !== 'shop' &&
+        activeView !== 'battle' && (
           <Footer
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}

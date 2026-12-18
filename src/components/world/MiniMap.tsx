@@ -1,5 +1,6 @@
 import {Map as MapIcon, Maximize2, Minimize2, X} from 'lucide-react';
 import {memo, useEffect, useState} from 'react';
+import {MONSTERS} from '../../data/combatData';
 import {VILLAGE_NPCS} from '../../data/npcData';
 import {
   STARTER_VILLAGE_GRID,
@@ -175,6 +176,26 @@ export function MiniMap({
               </g>
             );
           })}
+
+          {/* Monster Spawn Markers */}
+          {MONSTERS.map((monster) => (
+            <g key={monster.id}>
+              <rect
+                x={monster.spawnX + 0.16}
+                y={monster.spawnY + 0.16}
+                width={0.68}
+                height={0.68}
+                fill="#0D1021"
+              />
+              <rect
+                x={monster.spawnX + 0.26}
+                y={monster.spawnY + 0.26}
+                width={0.48}
+                height={0.48}
+                fill="#FB7185"
+              />
+            </g>
+          ))}
 
           {/* Real-Time Player Marker */}
           <g>

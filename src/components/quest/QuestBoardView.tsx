@@ -26,7 +26,9 @@ import {computeCharacterProgression} from '../../utils/characterProgression';
 import {
   acceptQuestAndSave,
   claimQuestRewardAndSave,
+  computeCombinedCharacterXp,
   computePlayerGold,
+  loadCombatSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
@@ -59,6 +61,7 @@ const TYPE_META: Record<QuestType, {label: string; color: string}> = {
   learning: {label: 'Learning Quest', color: '#2EE59D'},
   quiz: {label: 'Quiz Quest', color: '#38BDF8'},
   exploration: {label: 'Exploration Quest', color: '#A78BFA'},
+  combat: {label: 'Combat Quest', color: '#FB7185'},
 };
 
 const DIFFICULTY_META = {
@@ -119,6 +122,7 @@ export function QuestBoardView({
     loadWorldSaveState(character, INITIAL_WORLD_POSITION, canOccupyPosition),
   );
   const [shopSave, setShopSave] = useState(() => loadShopSaveState(character));
+  const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
 
   const [activeTab, setActiveTab] = useState<BoardTab>('board');
   const [typeFilter, setTypeFilter] = useState<'all' | QuestType>('all');
@@ -137,18 +141,21 @@ export function QuestBoardView({
       loadWorldSaveState(character, INITIAL_WORLD_POSITION, canOccupyPosition),
     );
     setShopSave(loadShopSaveState(character));
+    setCombatSave(loadCombatSaveState(character));
   }, [character]);
 
-  const playerGold = computePlayerGold(questSave, shopSave);
+  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
 
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === character.classId) ?? CHARACTER_CLASSES[0];
 
-  const totalCombinedXp =
-    worldSave.xp +
-    learningProgress.earnedLearningXp +
-    quizSave.totalQuizXpEarned +
-    questSave.totalQuestXpEarned;
+  const totalCombinedXp = computeCombinedCharacterXp({
+    worldXp: worldSave.xp,
+    learningXp: learningProgress.earnedLearningXp,
+    quizXp: quizSave.totalQuizXpEarned,
+    questXp: questSave.totalQuestXpEarned,
+    combatXp: combatSave.totalCombatXpEarned,
+  });
 
   const progression = computeCharacterProgression(character.classId, totalCombinedXp);
 
@@ -157,6 +164,7 @@ export function QuestBoardView({
     learningProgress,
     quizSave,
     worldSave,
+    combatSave,
   );
 
   const totalQuests = STARTER_QUESTS.length;
@@ -209,6 +217,7 @@ export function QuestBoardView({
       learningProgress,
       quizSave,
       worldSave,
+      combatSave,
     );
 
     if (!result.claimedNow) {
@@ -223,11 +232,13 @@ export function QuestBoardView({
       return;
     }
 
-    const nextCombinedXp =
-      worldSave.xp +
-      learningProgress.earnedLearningXp +
-      quizSave.totalQuizXpEarned +
-      result.nextSave.totalQuestXpEarned;
+    const nextCombinedXp = computeCombinedCharacterXp({
+      worldXp: worldSave.xp,
+      learningXp: learningProgress.earnedLearningXp,
+      quizXp: quizSave.totalQuizXpEarned,
+      questXp: result.nextSave.totalQuestXpEarned,
+      combatXp: combatSave.totalCombatXpEarned,
+    });
     const nextProg = computeCharacterProgression(character.classId, nextCombinedXp);
 
     const invBase = loadInventorySaveState(character, nextCombinedXp);
@@ -485,6 +496,7 @@ export function QuestBoardView({
                     {id: 'learning', label: 'Learning'},
                     {id: 'quiz', label: 'Quiz'},
                     {id: 'exploration', label: 'Exploration'},
+                    {id: 'combat', label: 'Combat'},
                   ] as const
                 ).map((item) => (
                   <button

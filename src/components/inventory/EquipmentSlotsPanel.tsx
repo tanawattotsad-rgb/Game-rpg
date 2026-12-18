@@ -1,4 +1,4 @@
-import {Eye, Shield, X} from 'lucide-react';
+import {Eye, Plus, Shield, X} from 'lucide-react';
 import {
   EQUIPMENT_SLOTS,
   getItemDefinition,
@@ -15,71 +15,83 @@ interface EquipmentSlotsPanelProps {
   equipped: EquippedGearMap;
   onInspectItem: (item: GameItemDefinition) => void;
   onUnequipSlot: (slot: EquipmentSlotId) => void;
+  onSelectEmptySlot?: (slot: EquipmentSlotId) => void;
 }
 
 export function EquipmentSlotsPanel({
   equipped,
   onInspectItem,
   onUnequipSlot,
+  onSelectEmptySlot,
 }: EquipmentSlotsPanelProps) {
+  const equippedCount = EQUIPMENT_SLOTS.filter((slot) => Boolean(equipped[slot.id])).length;
+
   return (
-    <div className="pixel-frame p-4 sm:p-5 bg-[#12162F] space-y-3.5">
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#252D57]">
-        <div className="flex items-center gap-2">
+    <div className="pixel-frame p-3.5 sm:p-5 [@media(orientation:landscape)_and_(max-height:560px)]:p-3 bg-[#12162F] space-y-3">
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#252D57]">
+        <div className="flex items-center gap-2 min-w-0">
           <Shield className="w-4 h-4 text-[#F5B82E] shrink-0" />
-          <h2 className="font-pixel text-xs sm:text-sm text-[#F5B82E]">
-            อุปกรณ์ที่สวมใส่ (EQUIPMENT SLOTS)
+          <h2 className="font-pixel text-xs sm:text-sm text-[#F5B82E] truncate">
+            อุปกรณ์ที่สวมใส่ (EQUIPMENT)
           </h2>
         </div>
-        <span className="font-pixel text-[10px] text-[#9AA6D6] tabular-nums">
-          {Object.values(equipped).filter(Boolean).length}/5 ช่อง
+        <span className="font-pixel text-[10px] text-[#9AA6D6] tabular-nums shrink-0">
+          {equippedCount}/{EQUIPMENT_SLOTS.length} ช่อง
         </span>
       </div>
 
-      <div className="space-y-2.5">
+      {/* 6 Equipment Slots: Weapon, Armor, Helmet, Boots, Accessory 1, Accessory 2 */}
+      <div className="grid grid-cols-1 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-2 gap-2">
         {EQUIPMENT_SLOTS.map((slot) => {
           const itemId = equipped[slot.id];
           const item = getItemDefinition(itemId);
           const rarityStyle = item ? RARITY_STYLES[item.rarity] : null;
 
-          const statPills: string[] = [];
+          const statTexts: string[] = [];
           if (item) {
-            if (item.statBonuses.hp > 0) statPills.push(`+${item.statBonuses.hp} HP`);
-            if (item.statBonuses.mp > 0) statPills.push(`+${item.statBonuses.mp} MP`);
-            if (item.statBonuses.atk > 0) statPills.push(`+${item.statBonuses.atk} ATK`);
-            if (item.statBonuses.def > 0) statPills.push(`+${item.statBonuses.def} DEF`);
+            if (item.statBonuses.hp > 0) statTexts.push(`+${item.statBonuses.hp} HP`);
+            if (item.statBonuses.mp > 0) statTexts.push(`+${item.statBonuses.mp} MP`);
+            if (item.statBonuses.atk > 0) statTexts.push(`+${item.statBonuses.atk} ATK`);
+            if (item.statBonuses.def > 0) statTexts.push(`+${item.statBonuses.def} DEF`);
           }
 
           return (
             <div
               key={slot.id}
-              className="p-3 bg-[#161B36] border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="p-2.5 sm:p-3 [@media(orientation:landscape)_and_(max-height:560px)]:p-2 bg-[#161B36] border-2 flex flex-col justify-between gap-2"
               style={{
                 borderColor: rarityStyle ? rarityStyle.borderHex : '#27305F',
               }}
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className="w-12 h-12 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
+                  className="w-11 h-11 [@media(orientation:landscape)_and_(max-height:560px)]:w-9 [@media(orientation:landscape)_and_(max-height:560px)]:h-9 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
                   style={{
                     borderColor: rarityStyle ? rarityStyle.borderHex : '#334075',
                   }}
                 >
                   {item ? (
-                    <ItemPixelSprite iconType={item.iconType} className="w-8 h-8" />
+                    <ItemPixelSprite
+                      iconType={item.iconType}
+                      className="w-7 h-7 sm:w-8 sm:h-8"
+                    />
                   ) : (
-                    <span className="font-pixel text-[9px] text-[#5B6799]">EMPTY</span>
+                    <span className="font-pixel text-[8px] text-[#5B6799]">
+                      {slot.shortLabel}
+                    </span>
                   )}
                 </div>
 
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="font-pixel text-[#9AA6D6]">{slot.labelThai}</span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] leading-tight">
+                    <span className="font-pixel text-[#9AA6D6] truncate">
+                      {slot.labelThai}
+                    </span>
                     {rarityStyle && (
                       <>
                         <span className="text-[#475596]">·</span>
                         <span
-                          className="font-pixel font-bold"
+                          className="font-pixel font-bold shrink-0"
                           style={{color: rarityStyle.textHex}}
                         >
                           {rarityStyle.labelThai}
@@ -90,42 +102,54 @@ export function EquipmentSlotsPanel({
 
                   {item ? (
                     <>
-                      <div className="text-sm font-bold text-white truncate">
+                      <div className="text-xs sm:text-sm font-bold text-white truncate">
                         {item.nameThai}
                       </div>
-                      <div className="text-[11px] text-[#2EE59D] font-pixel tabular-nums">
-                        {statPills.join(' · ')}
+                      <div className="text-[10px] sm:text-[11px] text-[#2EE59D] font-pixel tabular-nums truncate">
+                        {statTexts.join(' · ')}
                       </div>
                     </>
                   ) : (
-                    <div className="text-xs text-[#6471A8]">
-                      ยังไม่ได้สวมใส่อุปกรณ์ในช่องนี้
+                    <div className="text-[11px] text-[#6471A8] truncate">
+                      ว่าง (ยังไม่ได้สวมใส่)
                     </div>
                   )}
                 </div>
               </div>
 
-              {item && (
-                <div className="flex items-center gap-2 shrink-0">
+              {item ? (
+                <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-[#232B52]">
                   <button
                     type="button"
                     onClick={() => onInspectItem(item)}
                     aria-label={`ดูรายละเอียด ${item.nameThai}`}
-                    className="pixel-btn-secondary inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[44px] text-xs font-semibold cursor-pointer"
+                    className="pixel-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] text-xs font-semibold cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#38BDF8]" />
-                    <span>ดู</span>
+                    <Eye className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                    <span>รายละเอียด</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onUnequipSlot(slot.id)}
-                    className="pixel-btn-secondary inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[44px] text-xs font-bold text-[#FCA5A5] cursor-pointer"
+                    aria-label={`ถอด ${item.nameThai} ออกจากช่อง ${slot.labelThai}`}
+                    className="pixel-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] text-xs font-bold text-[#FCA5A5] cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Unequip</span>
+                    <X className="w-3.5 h-3.5 shrink-0" />
+                    <span>ถอด (Unequip)</span>
                   </button>
                 </div>
+              ) : (
+                onSelectEmptySlot && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectEmptySlot(slot.id)}
+                    className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] bg-[#0D1021] hover:bg-[#1A2144] border border-[#313B70] text-[11px] text-[#9AA6D6] hover:text-[#F5B82E] transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>เลือกไอเทมใส่ช่อง {slot.shortLabel}</span>
+                  </button>
+                )
               )}
             </div>
           );

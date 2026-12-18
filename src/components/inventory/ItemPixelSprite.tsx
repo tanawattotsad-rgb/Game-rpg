@@ -9,6 +9,8 @@ const QUEST_ICON_SET = new Set<string>([
   'core',
   'map',
   'compass',
+  'guardian_crest',
+  'hunter_badge',
 ]);
 
 interface ItemPixelSpriteProps {

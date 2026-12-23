@@ -28,15 +28,20 @@ interface VirtualControlsProps {
   variant?: 'panel' | 'landscape-overlay';
 }
 
-function getSectorVector(clientX: number, clientY: number, rect: DOMRect): MovementVector {
+function getSectorVector(
+  clientX: number,
+  clientY: number,
+  rect: DOMRect,
+  deadzoneRatio = 0.16,
+): MovementVector {
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const dxRaw = clientX - cx;
   const dyRaw = clientY - cy;
   const distance = Math.hypot(dxRaw, dyRaw);
+  const deadzone = Math.max(9, Math.min(rect.width, rect.height) * 0.5 * deadzoneRatio);
 
-  // Small center deadzone (~11px)
-  if (distance < 11) {
+  if (distance < deadzone) {
     return {dx: 0, dy: 0};
   }
 
@@ -79,7 +84,7 @@ function PadCell({isActive, label, subtle = false, children}: PadCellProps) {
   return (
     <div
       aria-label={label}
-      className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[54px] flex items-center justify-center border-2 select-none pointer-events-none transition-colors ${
+      className={`min-w-[46px] min-h-[46px] sm:min-w-[52px] sm:min-h-[52px] flex items-center justify-center border-2 select-none pointer-events-none transition-colors ${
         isActive
           ? 'bg-[#F5B82E] text-[#0D1021] border-[#FFE48F]'
           : subtle
@@ -103,20 +108,30 @@ export function VirtualControls({
   nearbyNpc = null,
   onTalkNpc,
   talkedCount = 0,
-  totalNpcCount = 3,
+  totalNpcCount = 5,
   variant = 'panel',
 }: VirtualControlsProps) {
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
-  const [knobOffset, setKnobOffset] = useState<{x: number; y: number}>({x: 0, y: 0});
+  const lastEmittedVecRef = useRef<MovementVector>({dx: 0, dy: 0});
+  const knobRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const applyKnobTransform = useCallback((x: number, y: number) => {
+    const el = knobRef.current;
+    if (!el) return;
+    el.style.transform = `translate3d(${Math.round(x * 10) / 10}px, ${Math.round(y * 10) / 10}px, 0)`;
+  }, []);
 
   const resetTouch = useCallback(() => {
     activePointerIdRef.current = null;
     setIsDragging(false);
-    setKnobOffset({x: 0, y: 0});
-    onVectorChange({dx: 0, dy: 0});
-  }, [onVectorChange]);
+    applyKnobTransform(0, 0);
+    if (lastEmittedVecRef.current.dx !== 0 || lastEmittedVecRef.current.dy !== 0) {
+      lastEmittedVecRef.current = {dx: 0, dy: 0};
+      onVectorChange({dx: 0, dy: 0});
+    }
+  }, [applyKnobTransform, onVectorChange]);
 
   const updateFromPointer = useCallback(
     (clientX: number, clientY: number) => {
@@ -124,13 +139,35 @@ export function VirtualControls({
       const el = padRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      const nextVec = getSectorVector(clientX, clientY, rect);
-      const maxKnobRadius = variant === 'landscape-overlay' ? 32 : 28;
-      setKnobOffset(getClampedKnobOffset(clientX, clientY, rect, maxKnobRadius));
-      onVectorChange(nextVec);
+      const nextVec = getSectorVector(
+        clientX,
+        clientY,
+        rect,
+        variant === 'landscape-overlay' ? 0.16 : 0.14,
+      );
+      const maxKnobRadius = variant === 'landscape-overlay' ? 30 : 26;
+      const knob = getClampedKnobOffset(clientX, clientY, rect, maxKnobRadius);
+      // Direct compositor transform keeps joystick buttery smooth during multi-touch drags
+      applyKnobTransform(knob.x, knob.y);
+
+      if (
+        nextVec.dx !== lastEmittedVecRef.current.dx ||
+        nextVec.dy !== lastEmittedVecRef.current.dy
+      ) {
+        lastEmittedVecRef.current = nextVec;
+        onVectorChange(nextVec);
+      }
     },
-    [locked, onVectorChange, variant],
+    [applyKnobTransform, locked, onVectorChange, variant],
   );
+
+  // Sync knob snap when driven by keyboard instead of touch drag
+  useEffect(() => {
+    if (!isDragging && variant === 'landscape-overlay') {
+      const mag = activeVector.dx !== 0 && activeVector.dy !== 0 ? Math.SQRT1_2 : 1;
+      applyKnobTransform(activeVector.dx * 22 * mag, activeVector.dy * 22 * mag);
+    }
+  }, [activeVector.dx, activeVector.dy, applyKnobTransform, isDragging, variant]);
 
   // Reset immediately when dialogue/modal locks controls or tab loses focus
   useEffect(() => {
@@ -157,17 +194,18 @@ export function VirtualControls({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (locked) return;
-    // Track a single finger for movement so simultaneous button taps never steal/break walking
+    // Strict multi-touch isolation: only track the finger that claimed the joystick
     if (activePointerIdRef.current !== null && activePointerIdRef.current !== e.pointerId) {
       return;
     }
     e.preventDefault();
+    e.stopPropagation();
     activePointerIdRef.current = e.pointerId;
     setIsDragging(true);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic events that lack pointer capture support
+      // Ignore synthetic events lacking pointer capture support
     }
     updateFromPointer(e.clientX, e.clientY);
   };
@@ -186,8 +224,7 @@ export function VirtualControls({
 
   // Dedicated Bottom-Left Floating Virtual Joystick for Android Landscape Cockpit
   if (variant === 'landscape-overlay') {
-    const thumbX = isDragging ? knobOffset.x : dx * 26;
-    const thumbY = isDragging ? knobOffset.y : dy * 26;
+    const isActive = isDragging || isMoving;
 
     return (
       <div
@@ -201,54 +238,56 @@ export function VirtualControls({
         onPointerCancel={handlePointerRelease}
         onLostPointerCapture={handlePointerRelease}
         onContextMenu={(e) => e.preventDefault()}
-        className={`touch-joystick-zone relative w-[124px] h-[124px] rounded-full bg-[#0D1021]/80 border-[3px] ${
-          isDragging || isMoving
-            ? 'border-[#F5B82E] shadow-[0_0_0_2px_rgba(245,184,46,0.28)]'
-            : 'border-[#4B5896]/90 shadow-lg'
-        } flex items-center justify-center transition-opacity ${
-          locked ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
-        }`}
+        className={`touch-joystick-zone relative w-[112px] h-[112px] sm:w-[122px] sm:h-[122px] rounded-full border-2 flex items-center justify-center transition-opacity ${
+          isActive
+            ? 'bg-[#0D1021]/80 border-[#F5B82E] shadow-[0_0_0_3px_rgba(245,184,46,0.22)]'
+            : 'bg-[#0D1021]/58 border-[#4B5896]/80 shadow-md'
+        } ${locked ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer'}`}
       >
-        {/* Subtle Directional Guides (Non-interactive) */}
+        {/* Subtle Directional Guides */}
         <ArrowUp
-          className={`w-4 h-4 absolute top-1.5 left-1/2 -translate-x-1/2 pointer-events-none ${
-            dy < 0 ? 'text-[#F5B82E]' : 'text-[#7C8CD6]/70'
+          className={`w-3.5 h-3.5 absolute top-1.5 left-1/2 -translate-x-1/2 pointer-events-none transition-colors ${
+            dy < 0 ? 'text-[#F5B82E]' : 'text-[#9AA6D6]/60'
           }`}
         />
         <ArrowDown
-          className={`w-4 h-4 absolute bottom-1.5 left-1/2 -translate-x-1/2 pointer-events-none ${
-            dy > 0 ? 'text-[#F5B82E]' : 'text-[#7C8CD6]/70'
+          className={`w-3.5 h-3.5 absolute bottom-1.5 left-1/2 -translate-x-1/2 pointer-events-none transition-colors ${
+            dy > 0 ? 'text-[#F5B82E]' : 'text-[#9AA6D6]/60'
           }`}
         />
         <ArrowLeft
-          className={`w-4 h-4 absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none ${
-            dx < 0 ? 'text-[#F5B82E]' : 'text-[#7C8CD6]/70'
+          className={`w-3.5 h-3.5 absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+            dx < 0 ? 'text-[#F5B82E]' : 'text-[#9AA6D6]/60'
           }`}
         />
         <ArrowRight
-          className={`w-4 h-4 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none ${
-            dx > 0 ? 'text-[#F5B82E]' : 'text-[#7C8CD6]/70'
+          className={`w-3.5 h-3.5 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+            dx > 0 ? 'text-[#F5B82E]' : 'text-[#9AA6D6]/60'
           }`}
         />
 
         {/* Inner Track Ring */}
-        <div className="w-[62px] h-[62px] rounded-full border border-dashed border-[#3C4678] pointer-events-none" />
-
-        {/* Dynamic Thumb Knob */}
         <div
-          style={{
-            transform: `translate3d(${thumbX}px, ${thumbY}px, 0)`,
-          }}
-          className={`w-12 h-12 rounded-full border-2 flex items-center justify-center pointer-events-none transition-transform duration-75 ${
+          className={`w-[58px] h-[58px] rounded-full border pointer-events-none transition-colors ${
+            isActive
+              ? 'border-[#F5B82E]/55 bg-[#F5B82E]/8'
+              : 'border-dashed border-[#3C4678]/80'
+          }`}
+        />
+
+        {/* Dynamic Analog Thumb Knob (Direct DOM Transform) */}
+        <div
+          ref={knobRef}
+          className={`absolute w-11 h-11 rounded-full border-2 flex items-center justify-center pointer-events-none will-change-transform transition-colors ${
             locked
-              ? 'bg-[#2A1D2E] border-[#F5B82E] text-[#F5B82E]'
-              : isDragging || isMoving
-                ? 'bg-[#F5B82E] border-[#FFF3C4] text-[#0D1021] shadow-md'
-                : 'bg-[#1D2448]/95 border-[#6C7CC7] text-[#F4F6FF]'
+              ? 'bg-[#2A1D2E] border-[#F5B82E]/70 text-[#F5B82E]'
+              : isActive
+                ? 'bg-[#F5B82E] border-[#FFF3C4] text-[#0D1021] shadow-lg'
+                : 'bg-[#1D2448]/88 border-[#6C7CC7] text-[#F4F6FF]'
           }`}
         >
-          <span className="font-pixel text-[8px] font-bold">
-            {locked ? 'LOCK' : isMoving ? 'MOVE' : 'PAD'}
+          <span className="font-pixel text-[8px] font-bold leading-none">
+            {locked ? 'LOCK' : isActive ? 'GO' : 'MOVE'}
           </span>
         </div>
       </div>
@@ -269,7 +308,7 @@ export function VirtualControls({
         onPointerCancel={handlePointerRelease}
         onLostPointerCapture={handlePointerRelease}
         onContextMenu={(e) => e.preventDefault()}
-        className={`touch-joystick-zone grid grid-cols-3 grid-rows-3 gap-1.5 p-2 bg-[#0D1021] border-[3px] border-[#3C4678] shrink-0 transition-opacity ${
+        className={`touch-joystick-zone grid grid-cols-3 grid-rows-3 gap-1.5 p-2 bg-[#0D1021] border-2 border-[#3C4678] shrink-0 transition-opacity ${
           locked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
         }`}
       >
@@ -277,17 +316,17 @@ export function VirtualControls({
           <ArrowUpLeft className="w-4 h-4" />
         </PadCell>
         <PadCell isActive={dx === 0 && dy === -1} label="เดินขึ้น">
-          <ArrowUp className="w-6 h-6" />
+          <ArrowUp className="w-5 h-5" />
         </PadCell>
         <PadCell isActive={dx === 1 && dy === -1} label="เดินเฉียงขวาบน" subtle>
           <ArrowUpRight className="w-4 h-4" />
         </PadCell>
 
         <PadCell isActive={dx === -1 && dy === 0} label="เดินซ้าย">
-          <ArrowLeft className="w-6 h-6" />
+          <ArrowLeft className="w-5 h-5" />
         </PadCell>
         <div
-          className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[54px] flex items-center justify-center border-2 pointer-events-none ${
+          className={`min-w-[46px] min-h-[46px] sm:min-w-[52px] sm:min-h-[52px] flex items-center justify-center border-2 pointer-events-none ${
             locked
               ? 'bg-[#2A1D2E] border-[#F5B82E] text-[#F5B82E]'
               : isMoving
@@ -295,19 +334,19 @@ export function VirtualControls({
                 : 'bg-[#12162E] border-[#232A52] text-[#7C8CD6]'
           }`}
         >
-          <span className="font-pixel text-[9px]">
+          <span className="font-pixel text-[8.5px]">
             {locked ? 'PAUSE' : isMoving ? 'WALK' : 'IDLE'}
           </span>
         </div>
         <PadCell isActive={dx === 1 && dy === 0} label="เดินขวา">
-          <ArrowRight className="w-6 h-6" />
+          <ArrowRight className="w-5 h-5" />
         </PadCell>
 
         <PadCell isActive={dx === -1 && dy === 1} label="เดินเฉียงซ้ายล่าง" subtle>
           <ArrowDownLeft className="w-4 h-4" />
         </PadCell>
         <PadCell isActive={dx === 0 && dy === 1} label="เดินลง">
-          <ArrowDown className="w-6 h-6" />
+          <ArrowDown className="w-5 h-5" />
         </PadCell>
         <PadCell isActive={dx === 1 && dy === 1} label="เดินเฉียงขวาล่าง" subtle>
           <ArrowDownRight className="w-4 h-4" />
@@ -327,7 +366,7 @@ export function VirtualControls({
           </button>
         )}
 
-        <div className="p-3 bg-[#0D1021] border-2 border-[#2C3566]">
+        <div className="p-3 bg-[#0D1021] border border-[#2C3566]">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-pixel text-[#2EE59D]">
               {locked ? 'PAUSED' : isMoving ? 'MOVING' : 'IDLE'}
@@ -347,7 +386,7 @@ export function VirtualControls({
           <p className="mt-1 text-[11px] text-[#9AA6D6]">
             {locked
               ? 'ล็อกการเดินชั่วคราวระหว่างเปิดหน้าต่างสนทนาหรือสถานะ'
-              : 'แตะค้างหรือลากบน D-Pad เพื่อเดิน 8 ทิศทาง (กด E/Enter เมื่อใกล้ NPC)'}
+              : 'แตะค้างหรือลากบน D-Pad / Joystick เพื่อเดิน 8 ทิศทาง'}
           </p>
         </div>
 

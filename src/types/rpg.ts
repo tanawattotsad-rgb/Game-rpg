@@ -11,6 +11,7 @@ export type AppView =
   | 'quest-board'
   | 'inventory'
   | 'shop'
+  | 'blacksmith'
   | 'battle';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -32,7 +33,7 @@ export interface WorldPositionState {
   direction: Direction;
 }
 
-export type NpcId = 'elder' | 'merchant' | 'scholar' | 'questmaster';
+export type NpcId = 'elder' | 'merchant' | 'scholar' | 'questmaster' | 'blacksmith';
 
 export interface NpcDefinition {
   id: NpcId;
@@ -480,6 +481,8 @@ export type ItemPixelIconType =
   | 'potion_hp_hi'
   | 'potion_mp'
   | 'potion_mp_hi'
+  | 'forge_stone'
+  | 'star_crystal'
   | QuestItemIconType;
 
 export interface ItemStatBonuses {
@@ -513,6 +516,7 @@ export interface InventoryStackEntry {
   quantity: number;
   source: 'starter' | 'quest' | 'shop' | 'combat' | 'system';
   acquiredAt: string;
+  enhancementLevel?: number;
 }
 
 export type EquippedGearMap = Record<EquipmentSlotId, string | null>;
@@ -562,7 +566,8 @@ export type ShopCategoryId =
   | 'boots'
   | 'accessory'
   | 'hp_potion'
-  | 'mp_potion';
+  | 'mp_potion'
+  | 'material';
 
 export interface ShopListingDefinition {
   itemId: string;
@@ -653,6 +658,10 @@ export interface MonsterDefinition {
   goldReward: number;
   dropItemId: string;
   fallbackDropItemId?: string;
+  materialDrop?: {
+    itemId: string;
+    quantity: number;
+  };
   zoneNameThai: string;
   spawnX: number;
   spawnY: number;
@@ -668,7 +677,40 @@ export type CombatSkillEffectType =
   | 'pierce_damage'
   | 'multi_hit'
   | 'heal_self'
-  | 'holy_burst_heal';
+  | 'holy_burst_heal'
+  | 'aoe_damage';
+
+export type CombatSkillDelivery =
+  | 'melee'
+  | 'projectile'
+  | 'aoe_self'
+  | 'line_pierce'
+  | 'lightning'
+  | 'heal';
+
+export type CombatVfxType =
+  | 'slash'
+  | 'whirlwind'
+  | 'power_slash'
+  | 'fireball'
+  | 'ice_shard'
+  | 'lightning'
+  | 'arrow'
+  | 'multi_arrow'
+  | 'piercing_arrow'
+  | 'holy_light'
+  | 'heal'
+  | 'holy_nova'
+  | 'shield';
+
+export type MonsterStatusEffectType = 'slow' | 'freeze';
+
+export interface MonsterStatusEffectDef {
+  type: MonsterStatusEffectType;
+  chance: number;
+  durationMs: number;
+  speedMultiplier: number;
+}
 
 export interface CombatSkillDefinition {
   id: string;
@@ -688,11 +730,17 @@ export interface CombatSkillDefinition {
   defenseBuffDurationMs?: number;
   effectType: CombatSkillEffectType;
   accentHex: string;
+  isBasicAttack?: boolean;
+  delivery?: CombatSkillDelivery;
+  vfxType?: CombatVfxType;
+  range?: number;
+  aoeRadius?: number;
+  statusEffect?: MonsterStatusEffectDef;
 }
 
 export type BattleStatus = 'fighting' | 'victory' | 'defeat' | 'escaped';
 
-export type EnemyAiPhase = 'idle' | 'telegraph' | 'recovering';
+export type EnemyAiPhase = 'idle' | 'walk' | 'telegraph' | 'attack' | 'recovering' | 'dead';
 
 export interface DamageCalculationResult {
   totalDamage: number;
@@ -720,6 +768,9 @@ export interface BattleCompletionRecord {
   goldEarned: number;
   droppedItemId: string | null;
   droppedItemNameThai: string | null;
+  bonusMaterialId?: string | null;
+  bonusMaterialNameThai?: string | null;
+  bonusMaterialQty?: number;
   durationMs: number;
   completedAt: string;
 }
@@ -738,6 +789,78 @@ export interface CombatSaveData {
   totalCombatGoldEarned: number;
   battleHistory: BattleCompletionRecord[];
   updatedAt: string;
+}
+
+export interface EnhancementRequirement {
+  fromLevel: number;
+  toLevel: number;
+  successRatePercent: number;
+  goldCost: number;
+  materials: Array<{
+    itemId: string;
+    quantity: number;
+  }>;
+}
+
+export interface EnhancementAttemptRecord {
+  attemptId: string;
+  clientAttemptId: string;
+  itemId: string;
+  itemNameThai: string;
+  fromLevel: number;
+  toLevel: number;
+  succeeded: boolean;
+  rollPercent: number;
+  successRatePercent: number;
+  goldSpent: number;
+  materialsConsumed: Array<{
+    itemId: string;
+    itemNameThai: string;
+    quantity: number;
+  }>;
+  timestamp: string;
+}
+
+export interface EnhancementSaveData {
+  version: 1;
+  characterId: string;
+  classId: CharacterClassId;
+  callsign: string;
+  totalAttempts: number;
+  totalSuccesses: number;
+  totalFailures: number;
+  totalGoldSpentOnEnhancement: number;
+  processedAttemptIds: string[];
+  attempts: EnhancementAttemptRecord[];
+  updatedAt: string;
+}
+
+export interface EnhancementActionResult {
+  ok: boolean;
+  outcome: 'success' | 'failure' | 'blocked';
+  reason?:
+    | 'duplicate_attempt'
+    | 'not_equippable'
+    | 'not_owned'
+    | 'max_level'
+    | 'insufficient_gold'
+    | 'insufficient_material';
+  message: string;
+  itemId: string;
+  previousLevel: number;
+  newLevel: number;
+  successRatePercent: number;
+  rollPercent: number;
+  goldSpent: number;
+  materialsConsumed: Array<{
+    itemId: string;
+    itemNameThai: string;
+    quantity: number;
+  }>;
+  nextEnhancementSave: EnhancementSaveData;
+  nextInventory: InventorySaveData;
+  nextGold: number;
+  attempt?: EnhancementAttemptRecord;
 }
 
 

@@ -2,11 +2,18 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Hammer,
   Shield,
   Sparkles,
   X,
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
+import {
+  formatEnhancedItemName,
+  getEffectiveItemStatBonuses,
+  getEnhancementTierStyle,
+  getItemEnhancementLevel,
+} from '../../data/enhancementData';
 import {
   CLASS_DISPLAY_NAMES,
   findEquippedSlotForItem,
@@ -23,6 +30,7 @@ import type {
   EquipmentSlotId,
   EquippedGearMap,
   GameItemDefinition,
+  InventoryStackEntry,
 } from '../../types/rpg';
 import {ItemPixelSprite} from './ItemPixelSprite';
 
@@ -37,6 +45,8 @@ interface ItemDetailModalProps {
   maxHp: number;
   currentMp: number;
   maxMp: number;
+  inventoryItems?: InventoryStackEntry[];
+  onOpenBlacksmith?: () => void;
   onEquip: (itemId: string, targetSlot: EquipmentSlotId) => void;
   onUnequip: (slot: EquipmentSlotId) => void;
   onUseConsumable: (itemId: string) => void;
@@ -56,6 +66,8 @@ export function ItemDetailModal({
   maxHp,
   currentMp,
   maxMp,
+  inventoryItems,
+  onOpenBlacksmith,
   onEquip,
   onUnequip,
   onUseConsumable,
@@ -73,6 +85,12 @@ export function ItemDetailModal({
     : null;
   const classCompatible = isItemCompatibleWithClass(item, classId);
   const itemLevel = getItemDisplayLevel(item);
+  const enhLevel = isEquipment
+    ? getItemEnhancementLevel(inventoryItems, item.id)
+    : 0;
+  const tierStyle = getEnhancementTierStyle(enhLevel);
+  const effectiveItemBonuses = getEffectiveItemStatBonuses(item, enhLevel);
+  const displayItemName = formatEnhancedItemName(item.nameThai, enhLevel);
 
   const validInitialTarget =
     initialTargetSlot &&
@@ -106,11 +124,36 @@ export function ItemDetailModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose, pendingConfirmSlot]);
 
-  const statList: Array<{label: string; value: number; color: string}> = [
-    {label: 'ATK', value: item.statBonuses.atk, color: '#FCD34D'},
-    {label: 'DEF', value: item.statBonuses.def, color: '#6EE7B7'},
-    {label: 'HP', value: item.statBonuses.hp, color: '#FCA5A5'},
-    {label: 'MP', value: item.statBonuses.mp, color: '#7DD3FC'},
+  const statList: Array<{
+    label: string;
+    value: number;
+    bonus: number;
+    color: string;
+  }> = [
+    {
+      label: 'ATK',
+      value: effectiveItemBonuses.atk,
+      bonus: effectiveItemBonuses.atk - item.statBonuses.atk,
+      color: '#FCD34D',
+    },
+    {
+      label: 'DEF',
+      value: effectiveItemBonuses.def,
+      bonus: effectiveItemBonuses.def - item.statBonuses.def,
+      color: '#6EE7B7',
+    },
+    {
+      label: 'HP',
+      value: effectiveItemBonuses.hp,
+      bonus: effectiveItemBonuses.hp - item.statBonuses.hp,
+      color: '#FCA5A5',
+    },
+    {
+      label: 'MP',
+      value: effectiveItemBonuses.mp,
+      bonus: effectiveItemBonuses.mp - item.statBonuses.mp,
+      color: '#7DD3FC',
+    },
   ];
 
   const pendingSlotMeta = pendingConfirmSlot
@@ -122,6 +165,12 @@ export function ItemDetailModal({
   const pendingExistingItem = pendingExistingItemId
     ? getItemDefinition(pendingExistingItemId)
     : undefined;
+  const pendingExistingEnhLevel = pendingExistingItem
+    ? getItemEnhancementLevel(inventoryItems, pendingExistingItem.id)
+    : 0;
+  const pendingExistingBonuses = pendingExistingItem
+    ? getEffectiveItemStatBonuses(pendingExistingItem, pendingExistingEnhLevel)
+    : {hp: 0, mp: 0, atk: 0, def: 0};
 
   const statDeltaEntries = pendingConfirmSlot
     ? (
@@ -129,37 +178,37 @@ export function ItemDetailModal({
           {
             label: 'HP',
             delta:
-              item.statBonuses.hp -
-              (pendingExistingItem?.statBonuses.hp ?? 0) -
+              effectiveItemBonuses.hp -
+              pendingExistingBonuses.hp -
               (currentlyEquippedSlot && currentlyEquippedSlot !== pendingConfirmSlot
-                ? item.statBonuses.hp
+                ? effectiveItemBonuses.hp
                 : 0),
           },
           {
             label: 'MP',
             delta:
-              item.statBonuses.mp -
-              (pendingExistingItem?.statBonuses.mp ?? 0) -
+              effectiveItemBonuses.mp -
+              pendingExistingBonuses.mp -
               (currentlyEquippedSlot && currentlyEquippedSlot !== pendingConfirmSlot
-                ? item.statBonuses.mp
+                ? effectiveItemBonuses.mp
                 : 0),
           },
           {
             label: 'ATK',
             delta:
-              item.statBonuses.atk -
-              (pendingExistingItem?.statBonuses.atk ?? 0) -
+              effectiveItemBonuses.atk -
+              pendingExistingBonuses.atk -
               (currentlyEquippedSlot && currentlyEquippedSlot !== pendingConfirmSlot
-                ? item.statBonuses.atk
+                ? effectiveItemBonuses.atk
                 : 0),
           },
           {
             label: 'DEF',
             delta:
-              item.statBonuses.def -
-              (pendingExistingItem?.statBonuses.def ?? 0) -
+              effectiveItemBonuses.def -
+              pendingExistingBonuses.def -
               (currentlyEquippedSlot && currentlyEquippedSlot !== pendingConfirmSlot
-                ? item.statBonuses.def
+                ? effectiveItemBonuses.def
                 : 0),
           },
         ] as const
@@ -182,13 +231,25 @@ export function ItemDetailModal({
       <div className="flex items-start justify-between gap-2.5 pb-2.5 border-b border-[#252D57]">
         <div className="flex items-center gap-3 min-w-0">
           <div
-            className="w-13 h-13 sm:w-14 sm:h-14 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
-            style={{borderColor: rarity.borderHex}}
+            className="relative w-13 h-13 sm:w-14 sm:h-14 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
+            style={{borderColor: enhLevel > 0 ? tierStyle.borderHex : rarity.borderHex}}
           >
             <ItemPixelSprite
               iconType={item.iconType}
               className="w-9 h-9 sm:w-10 sm:h-10"
             />
+            {enhLevel > 0 && (
+              <span
+                className="absolute -bottom-1 -right-1 px-1 py-0.5 font-pixel text-[9px] font-bold leading-none border tabular-nums"
+                style={{
+                  backgroundColor: tierStyle.bgHex,
+                  borderColor: tierStyle.borderHex,
+                  color: tierStyle.textHex,
+                }}
+              >
+                +{enhLevel}
+              </span>
+            )}
           </div>
 
           <div className="min-w-0 space-y-1">
@@ -204,13 +265,24 @@ export function ItemDetailModal({
               <span className="font-pixel text-[#38BDF8] tabular-nums">
                 ระดับที่ต้องการ LV.{itemLevel}
               </span>
+              {enhLevel > 0 && (
+                <>
+                  <span className="text-[#475596]">·</span>
+                  <span
+                    className="font-pixel font-bold tabular-nums"
+                    style={{color: tierStyle.textHex}}
+                  >
+                    ตีบวก +{enhLevel}
+                  </span>
+                </>
+              )}
             </div>
 
             <h2
               id="item-detail-title"
               className="text-base sm:text-lg font-bold text-white truncate"
             >
-              {item.nameThai}
+              {displayItemName}
             </h2>
             <div className="flex flex-wrap items-center gap-2 text-[10px]">
               <span className="font-pixel text-[#9AA6D6] truncate">
@@ -331,6 +403,11 @@ export function ItemDetailModal({
                   >
                     {stat.value > 0 ? `+${stat.value}` : '0'}
                   </div>
+                  {stat.bonus > 0 && (
+                    <div className="font-pixel text-[8px] text-[#F97316] tabular-nums mt-0.5">
+                      (+{stat.bonus} ตีบวก)
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -449,7 +526,10 @@ export function ItemDetailModal({
                                 {isAlreadyInThisSlot
                                   ? 'กำลังสวมใส่ไอเทมชิ้นนี้อยู่ในช่องนี้แล้ว'
                                   : existingDef
-                                    ? `ปัจจุบันใส่: ${existingDef.nameThai} (จะถอดคืนกระเป๋าอัตโนมัติ)`
+                                    ? `ปัจจุบันใส่: ${formatEnhancedItemName(
+                                        existingDef.nameThai,
+                                        getItemEnhancementLevel(inventoryItems, existingDef.id),
+                                      )} (จะถอดคืนกระเป๋าอัตโนมัติ)`
                                     : 'สถานะช่อง: ว่างอยู่ พร้อมสวมใส่'}
                               </div>
                             </div>
@@ -481,14 +561,20 @@ export function ItemDetailModal({
 
                       {pendingExistingItem ? (
                         <div className="p-2 bg-[#2A2112] border border-[#F5B82E] text-[#FDE68A]">
-                          ช่องนี้มี <strong>{pendingExistingItem.nameThai}</strong> อยู่แล้ว —
-                          เมื่อยืนยัน ระบบจะถอดกลับเข้ากระเป๋าโดยอัตโนมัติ และสวมใส่{' '}
-                          <strong>{item.nameThai}</strong> แทน
+                          ช่องนี้มี{' '}
+                          <strong>
+                            {formatEnhancedItemName(
+                              pendingExistingItem.nameThai,
+                              pendingExistingEnhLevel,
+                            )}
+                          </strong>{' '}
+                          อยู่แล้ว — เมื่อยืนยัน ระบบจะถอดกลับเข้ากระเป๋าโดยอัตโนมัติ และสวมใส่{' '}
+                          <strong>{displayItemName}</strong> แทน
                         </div>
                       ) : (
                         <div className="p-2 bg-[#0F2B23] border border-[#2EE59D] text-[#A7F3D0]">
                           ช่อง {pendingSlotMeta.shortLabel} ว่างอยู่ — พร้อมสวมใส่{' '}
-                          <strong>{item.nameThai}</strong> ทันที
+                          <strong>{displayItemName}</strong> ทันที
                         </div>
                       )}
 
@@ -551,6 +637,17 @@ export function ItemDetailModal({
               >
                 {isModalOverlay ? 'ปิดหน้าต่าง' : '← กลับดูช่องอุปกรณ์'}
               </button>
+
+              {isEquipment && onOpenBlacksmith && (
+                <button
+                  type="button"
+                  onClick={onOpenBlacksmith}
+                  className="pixel-btn-secondary border-[#F97316] text-[#FDBA74] px-4 py-2.5 min-h-[44px] inline-flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer"
+                >
+                  <Hammer className="w-4 h-4 shrink-0" />
+                  <span>ตีบวกอุปกรณ์</span>
+                </button>
+              )}
 
               {isConsumable && (
                 <button

@@ -1,4 +1,8 @@
 import {
+  buildEnhancementLevelMap,
+  getEffectiveItemStatBonuses,
+} from '../data/enhancementData';
+import {
   getItemDefinition,
   isItemCompatibleWithClass,
   isItemCompatibleWithSlot,
@@ -9,6 +13,7 @@ import type {
   ComputedEquipmentTotals,
   EquipmentSlotId,
   EquippedGearMap,
+  InventoryStackEntry,
   ItemStatBonuses,
 } from '../types/rpg';
 
@@ -29,10 +34,22 @@ export interface CharacterProgressionSummary {
   def: number;
 }
 
+export const CLASS_STAT_GROWTH_PER_LEVEL: Record<
+  CharacterClassId,
+  {hp: number; mp: number; atk: number; def: number}
+> = {
+  warrior: {hp: 22, mp: 8, atk: 7, def: 7},
+  mage: {hp: 13, mp: 18, atk: 9, def: 4},
+  archer: {hp: 16, mp: 12, atk: 8, def: 5},
+  healer: {hp: 18, mp: 16, atk: 6, def: 6},
+};
+
 /**
- * Computes consistent Level, EXP progress, Rank Title, and Level-scaled HP/MP/ATK/DEF
- * for any of the 4 RPG classes using LEVEL_PROGRESSION_TIERS.
- * Never mutates permanent base stats when equipment is equipped or unequipped.
+ * Computes consistent Level (1..50), EXP progress (EXP Required = Current Level × 20),
+ * Rank Title, and Class-scaled HP/MP/ATK/DEF deterministically from totalXp.
+ * - Automatically migrates existing saves without resetting EXP, Gear, or Progress.
+ * - Surplus EXP across multiple level-ups is always preserved.
+ * - Strictly caps level at MAX LEVEL 50 (never becomes 51).
  */
 export function computeCharacterProgression(
   classId: CharacterClassId,
@@ -41,11 +58,15 @@ export function computeCharacterProgression(
   const safeXp = Number.isFinite(rawXp) && rawXp >= 0 ? Math.floor(rawXp) : 0;
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === classId) ?? CHARACTER_CLASSES[0];
+  const growth =
+    CLASS_STAT_GROWTH_PER_LEVEL[classId] ?? CLASS_STAT_GROWTH_PER_LEVEL.warrior;
 
   let currentIdx = 0;
   for (let i = 0; i < LEVEL_PROGRESSION_TIERS.length; i++) {
     if (safeXp >= LEVEL_PROGRESSION_TIERS[i].requiredXp) {
       currentIdx = i;
+    } else {
+      break;
     }
   }
 
@@ -55,10 +76,10 @@ export function computeCharacterProgression(
       ? LEVEL_PROGRESSION_TIERS[currentIdx + 1]
       : null;
 
-  const xpIntoLevel = safeXp - currentTier.requiredXp;
+  const xpIntoLevel = nextTier ? safeXp - currentTier.requiredXp : 0;
   const xpNeededForLevel = nextTier
     ? Math.max(1, nextTier.requiredXp - currentTier.requiredXp)
-    : 1;
+    : 0;
   const xpRemainingToNext = nextTier
     ? Math.max(0, nextTier.requiredXp - safeXp)
     : 0;
@@ -67,10 +88,10 @@ export function computeCharacterProgression(
     : 100;
 
   const bonusLevels = Math.max(0, currentTier.level - 1);
-  const maxHp = classInfo.stats.hp + bonusLevels * 15;
-  const maxMp = classInfo.stats.mp + bonusLevels * 12;
-  const atk = classInfo.stats.atk + bonusLevels * 6;
-  const def = classInfo.stats.def + bonusLevels * 5;
+  const maxHp = classInfo.stats.hp + bonusLevels * growth.hp;
+  const maxMp = classInfo.stats.mp + bonusLevels * growth.mp;
+  const atk = classInfo.stats.atk + bonusLevels * growth.atk;
+  const def = classInfo.stats.def + bonusLevels * growth.def;
 
   return {
     level: currentTier.level,
@@ -100,11 +121,12 @@ const GEAR_SLOTS: EquipmentSlotId[] = [
 ];
 
 /**
- * Purely sums bonuses across the 6 distinct equipment slots without double counting.
+ * Purely sums bonuses (base gear + enhancement level) across the 6 distinct equipment slots without double counting.
  */
 export function computeEquipmentStatBonuses(
   classId: CharacterClassId,
   equipped: EquippedGearMap,
+  itemsOrEnhancements?: InventoryStackEntry[] | Record<string, number> | null,
 ): ItemStatBonuses {
   let hp = 0;
   let mp = 0;
@@ -112,6 +134,7 @@ export function computeEquipmentStatBonuses(
   let def = 0;
 
   const seenItemIds = new Set<string>();
+  const enhancementLevelMap = buildEnhancementLevelMap(itemsOrEnhancements);
 
   for (const slot of GEAR_SLOTS) {
     const itemId = equipped[slot];
@@ -121,28 +144,35 @@ export function computeEquipmentStatBonuses(
     if (!isItemCompatibleWithClass(item, classId)) continue;
 
     seenItemIds.add(itemId);
-    hp += item.statBonuses.hp;
-    mp += item.statBonuses.mp;
-    atk += item.statBonuses.atk;
-    def += item.statBonuses.def;
+    const enhancementLevel = enhancementLevelMap[itemId] ?? 0;
+    const effectiveBonuses = getEffectiveItemStatBonuses(item, enhancementLevel);
+    hp += effectiveBonuses.hp;
+    mp += effectiveBonuses.mp;
+    atk += effectiveBonuses.atk;
+    def += effectiveBonuses.def;
   }
 
   return {hp, mp, atk, def};
 }
 
 /**
- * Computes Base stats + Equipment Bonuses = Effective Totals deterministically.
+ * Computes Base stats + Equipment Bonuses (including +N enhancements) = Effective Totals deterministically.
  */
 export function computeEffectiveCharacterStats(
   classId: CharacterClassId,
   rawXp: number,
   equipped: EquippedGearMap,
+  itemsOrEnhancements?: InventoryStackEntry[] | Record<string, number> | null,
 ): {
   base: CharacterProgressionSummary;
   totals: ComputedEquipmentTotals;
 } {
   const base = computeCharacterProgression(classId, rawXp);
-  const bonuses = computeEquipmentStatBonuses(classId, equipped);
+  const bonuses = computeEquipmentStatBonuses(
+    classId,
+    equipped,
+    itemsOrEnhancements,
+  );
 
   return {
     base,

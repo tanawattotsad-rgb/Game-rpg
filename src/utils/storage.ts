@@ -4,6 +4,9 @@ import type {
   BattleCompletionRecord,
   CharacterClassId,
   CombatSaveData,
+  EnhancementActionResult,
+  EnhancementAttemptRecord,
+  EnhancementSaveData,
   EquipmentSlotId,
   EquippedGearMap,
   InventoryCategoryFilter,
@@ -30,6 +33,12 @@ import type {
   WorldSaveData,
 } from '../types/rpg';
 import {getMonsterById, MONSTERS} from '../data/combatData';
+import {
+  clampEnhancementLevel,
+  formatEnhancedItemName,
+  getEnhancementRequirement,
+  MAX_ENHANCEMENT_LEVEL,
+} from '../data/enhancementData';
 import {
   getEquipmentSlotMeta,
   getItemDefinition,
@@ -68,10 +77,11 @@ const INVENTORY_SAVE_KEY = 'eduspace_rpg_inventory_v1';
 const INVENTORY_UI_PREFS_KEY = 'eduspace_rpg_inventory_ui_prefs_v1';
 const SHOP_SAVE_KEY = 'eduspace_rpg_shop_v1';
 const COMBAT_SAVE_KEY = 'eduspace_rpg_combat_v1';
+const ENHANCEMENT_SAVE_KEY = 'eduspace_rpg_enhancement_v1';
 
 const VALID_CLASSES: CharacterClassId[] = ['warrior', 'mage', 'archer', 'healer'];
 const VALID_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
-const VALID_NPCS: NpcId[] = ['elder', 'merchant', 'scholar', 'questmaster'];
+const VALID_NPCS: NpcId[] = ['elder', 'merchant', 'scholar', 'questmaster', 'blacksmith'];
 const VALID_SUBJECT_IDS: SubjectId[] = [
   'mathematics',
   'science',
@@ -200,6 +210,7 @@ export function loadActiveView(hasSavedCharacter: boolean): AppView {
     if (hash === '#quest-board' && hasSavedCharacter) return 'quest-board';
     if (hash === '#inventory' && hasSavedCharacter) return 'inventory';
     if (hash === '#shop' && hasSavedCharacter) return 'shop';
+    if (hash === '#blacksmith' && hasSavedCharacter) return 'blacksmith';
     if (hash === '#battle' && hasSavedCharacter) return 'pixel-world';
 
     const raw = window.localStorage.getItem(VIEW_KEY);
@@ -210,6 +221,7 @@ export function loadActiveView(hasSavedCharacter: boolean): AppView {
     if (raw === 'quest-board' && hasSavedCharacter) return 'quest-board';
     if (raw === 'inventory' && hasSavedCharacter) return 'inventory';
     if (raw === 'shop' && hasSavedCharacter) return 'shop';
+    if (raw === 'blacksmith' && hasSavedCharacter) return 'blacksmith';
     if (raw === 'battle' && hasSavedCharacter) return 'pixel-world';
     return 'home';
   } catch {
@@ -1314,11 +1326,19 @@ function mergeInventoryStacks(
         : 0;
     if (qty <= 0) continue;
 
+    const lvl = def.equipSlot
+      ? clampEnhancementLevel(entry.enhancementLevel)
+      : 0;
+
     const existing = map.get(def.id);
     if (existing) {
+      const mergedLevel = def.equipSlot
+        ? Math.max(clampEnhancementLevel(existing.enhancementLevel), lvl)
+        : 0;
       map.set(def.id, {
         ...existing,
         quantity: def.stackable ? existing.quantity + qty : 1,
+        ...(mergedLevel > 0 ? {enhancementLevel: mergedLevel} : {}),
       });
     } else {
       map.set(def.id, {
@@ -1335,6 +1355,7 @@ function mergeInventoryStacks(
           typeof entry.acquiredAt === 'string' && !Number.isNaN(Date.parse(entry.acquiredAt))
             ? entry.acquiredAt
             : new Date().toISOString(),
+        ...(lvl > 0 ? {enhancementLevel: lvl} : {}),
       });
     }
   }
@@ -1424,11 +1445,12 @@ function sanitizeInventorySave(
       )
     : [];
 
-  // Recompute base + equipped bonuses deterministically on every load/save
+  // Recompute base + equipped bonuses (including enhancement levels) deterministically on every load/save
   const effective = computeEffectiveCharacterStats(
     character.classId,
     totalXp,
     cleanEquipped,
+    cleanItems,
   );
 
   return {
@@ -1796,9 +1818,23 @@ export function equipInventoryItemAndSave(
     totalXp,
   );
 
+  const equippedDisplayName = formatEnhancedItemName(
+    item.nameThai,
+    owned.enhancementLevel ?? 0,
+  );
+  const prevOwned = previousItemId
+    ? safeItems.find((entry) => entry.itemId === previousItemId)
+    : undefined;
+  const previousDisplayName = previousItem
+    ? formatEnhancedItemName(
+        previousItem.nameThai,
+        prevOwned?.enhancementLevel ?? 0,
+      )
+    : '';
+
   const message = previousItem
-    ? `ถอด "${previousItem.nameThai}" กลับเข้ากระเป๋า และสวมใส่ "${item.nameThai}" ในช่อง ${slotMeta.labelThai} สำเร็จ`
-    : `สวมใส่ "${item.nameThai}" ในช่อง ${slotMeta.labelThai} สำเร็จ`;
+    ? `ถอด "${previousDisplayName}" กลับเข้ากระเป๋า และสวมใส่ "${equippedDisplayName}" ในช่อง ${slotMeta.labelThai} สำเร็จ`
+    : `สวมใส่ "${equippedDisplayName}" ในช่อง ${slotMeta.labelThai} สำเร็จ`;
 
   return {
     ok: true,
@@ -2134,19 +2170,24 @@ export function saveShopSaveState(
  * Single source of truth for player Gold across the entire RPG:
  * Links Phase 4.4 Quest Gold Rewards (`questSave.goldCoins`),
  * Phase 4.7 Combat Gold Rewards (`combatSave.totalCombatGoldEarned`),
- * and Phase 4.6 Shop Buy/Sell deltas, strictly clamped >= 0.
+ * Phase 4.6 Shop Buy/Sell deltas,
+ * and Phase 4.9 Enhancement Gold Spent (`enhancementSave.totalGoldSpentOnEnhancement`), strictly clamped >= 0.
  */
 export function computePlayerGold(
   questSave: QuestSaveData,
   shopSave: ShopSaveData,
   combatSave?: CombatSaveData,
+  enhancementSave?: EnhancementSaveData,
 ): number {
   const combatGold = combatSave?.totalCombatGoldEarned ?? 0;
+  const enhancementGoldSpent =
+    enhancementSave?.totalGoldSpentOnEnhancement ?? 0;
   const rawBalance =
     questSave.goldCoins +
     combatGold +
     shopSave.totalGoldEarnedFromSales -
-    shopSave.totalGoldSpentOnPurchases;
+    shopSave.totalGoldSpentOnPurchases -
+    enhancementGoldSpent;
   return Math.max(0, Math.floor(rawBalance));
 }
 
@@ -2160,8 +2201,16 @@ export function buyShopItemAndSave(
   clientTxId: string,
   totalXp: number = character.xp,
   combatSave?: CombatSaveData,
+  enhancementSave?: EnhancementSaveData,
 ): ShopTradeResult {
-  const currentGold = computePlayerGold(questSave, currentShopSave, combatSave);
+  const activeEnhancementSave =
+    enhancementSave ?? loadEnhancementSaveState(character);
+  const currentGold = computePlayerGold(
+    questSave,
+    currentShopSave,
+    combatSave,
+    activeEnhancementSave,
+  );
 
   if (
     !clientTxId ||
@@ -2309,8 +2358,16 @@ export function sellShopItemAndSave(
   clientTxId: string,
   totalXp: number = character.xp,
   combatSave?: CombatSaveData,
+  enhancementSave?: EnhancementSaveData,
 ): ShopTradeResult {
-  const currentGold = computePlayerGold(questSave, currentShopSave, combatSave);
+  const activeEnhancementSave =
+    enhancementSave ?? loadEnhancementSaveState(character);
+  const currentGold = computePlayerGold(
+    questSave,
+    currentShopSave,
+    combatSave,
+    activeEnhancementSave,
+  );
 
   if (
     !clientTxId ||
@@ -2532,6 +2589,23 @@ function sanitizeCombatSave(
               isWin && typeof rec.droppedItemNameThai === 'string'
                 ? rec.droppedItemNameThai
                 : null,
+            bonusMaterialId:
+              isWin &&
+              typeof rec.bonusMaterialId === 'string' &&
+              getItemDefinition(rec.bonusMaterialId)
+                ? rec.bonusMaterialId
+                : null,
+            bonusMaterialNameThai:
+              isWin && typeof rec.bonusMaterialNameThai === 'string'
+                ? rec.bonusMaterialNameThai
+                : null,
+            bonusMaterialQty:
+              isWin &&
+              typeof rec.bonusMaterialQty === 'number' &&
+              Number.isFinite(rec.bonusMaterialQty) &&
+              rec.bonusMaterialQty > 0
+                ? Math.floor(rec.bonusMaterialQty)
+                : 0,
             durationMs:
               typeof rec.durationMs === 'number' && Number.isFinite(rec.durationMs)
                 ? Math.max(0, Math.floor(rec.durationMs))
@@ -2694,6 +2768,9 @@ export function recordBattleOutcomeAndSave(params: {
   goldEarned: number;
   droppedItemId: string | null;
   droppedItemNameThai: string | null;
+  bonusMaterialId: string | null;
+  bonusMaterialNameThai: string | null;
+  bonusMaterialQty: number;
   nextCombatSave: CombatSaveData;
   nextInventory: InventorySaveData;
   nextWorldSave: WorldSaveData;
@@ -2717,6 +2794,7 @@ export function recordBattleOutcomeAndSave(params: {
   } = params;
 
   const shopSave = loadShopSaveState(character);
+  const enhancementSave = loadEnhancementSaveState(character);
   const monster = getMonsterById(monsterId);
   const currentCombinedXp = computeCombinedCharacterXp({
     worldXp: currentWorldSave.xp,
@@ -2729,6 +2807,7 @@ export function recordBattleOutcomeAndSave(params: {
     character.classId,
     currentCombinedXp,
     currentInventory.equipped,
+    currentInventory.items,
   );
 
   if (
@@ -2748,6 +2827,9 @@ export function recordBattleOutcomeAndSave(params: {
       goldEarned: 0,
       droppedItemId: null,
       droppedItemNameThai: null,
+      bonusMaterialId: null,
+      bonusMaterialNameThai: null,
+      bonusMaterialQty: 0,
       nextCombatSave: currentCombatSave,
       nextInventory: currentInventory,
       nextWorldSave: currentWorldSave,
@@ -2755,6 +2837,7 @@ export function recordBattleOutcomeAndSave(params: {
         currentQuestSave,
         shopSave,
         currentCombatSave,
+        enhancementSave,
       ),
     };
   }
@@ -2765,6 +2848,9 @@ export function recordBattleOutcomeAndSave(params: {
 
   let droppedItemId: string | null = null;
   let droppedItemNameThai: string | null = null;
+  let bonusMaterialId: string | null = null;
+  let bonusMaterialNameThai: string | null = null;
+  let bonusMaterialQty = 0;
 
   if (isVictory) {
     const primaryDef = getItemDefinition(monster.dropItemId);
@@ -2782,6 +2868,15 @@ export function recordBattleOutcomeAndSave(params: {
       droppedItemId = chosenDef.id;
       droppedItemNameThai = chosenDef.nameThai;
     }
+
+    if (monster.materialDrop && monster.materialDrop.quantity > 0) {
+      const matDef = getItemDefinition(monster.materialDrop.itemId);
+      if (matDef) {
+        bonusMaterialId = matDef.id;
+        bonusMaterialNameThai = matDef.nameThai;
+        bonusMaterialQty = Math.floor(monster.materialDrop.quantity);
+      }
+    }
   }
 
   const nextCombatXp = currentCombatSave.totalCombatXpEarned + expEarned;
@@ -2793,21 +2888,45 @@ export function recordBattleOutcomeAndSave(params: {
     combatXp: nextCombatXp,
   });
 
-  const nextInventory = droppedItemId
-    ? addInventoryItemAndSave(
-        character,
-        currentInventory,
-        droppedItemId,
-        1,
-        'combat',
-        nextCombinedXp,
-      )
-    : currentInventory;
+  const nowIso = new Date().toISOString();
+  const combatDropAdditions: InventoryStackEntry[] = [];
+  if (droppedItemId) {
+    combatDropAdditions.push({
+      itemId: droppedItemId,
+      quantity: 1,
+      source: 'combat',
+      acquiredAt: nowIso,
+    });
+  }
+  if (bonusMaterialId && bonusMaterialQty > 0) {
+    combatDropAdditions.push({
+      itemId: bonusMaterialId,
+      quantity: bonusMaterialQty,
+      source: 'combat',
+      acquiredAt: nowIso,
+    });
+  }
+
+  const nextInventory =
+    combatDropAdditions.length > 0
+      ? saveInventorySaveState(
+          {
+            ...currentInventory,
+            items: mergeInventoryStacks([
+              ...currentInventory.items,
+              ...combatDropAdditions,
+            ]),
+          },
+          character,
+          nextCombinedXp,
+        )
+      : currentInventory;
 
   const nextEffective = computeEffectiveCharacterStats(
     character.classId,
     nextCombinedXp,
     nextInventory.equipped,
+    nextInventory.items,
   );
   const leveledUp = isVictory && nextEffective.base.level > prevEffective.base.level;
 
@@ -2840,8 +2959,11 @@ export function recordBattleOutcomeAndSave(params: {
     goldEarned,
     droppedItemId,
     droppedItemNameThai,
+    bonusMaterialId,
+    bonusMaterialNameThai,
+    bonusMaterialQty,
     durationMs: Math.max(0, Math.floor(durationMs)),
-    completedAt: new Date().toISOString(),
+    completedAt: nowIso,
   };
 
   const nextCombatSave = saveCombatSaveState(
@@ -2872,13 +2994,497 @@ export function recordBattleOutcomeAndSave(params: {
     goldEarned,
     droppedItemId,
     droppedItemNameThai,
+    bonusMaterialId,
+    bonusMaterialNameThai,
+    bonusMaterialQty,
     nextCombatSave,
     nextInventory,
     nextWorldSave,
-    nextPlayerGold: computePlayerGold(currentQuestSave, shopSave, nextCombatSave),
+    nextPlayerGold: computePlayerGold(
+      currentQuestSave,
+      shopSave,
+      nextCombatSave,
+      enhancementSave,
+    ),
     record,
   };
 }
+
+// === PHASE 4.9: ITEM ENHANCEMENT & BLACKSMITH SYSTEM ===
+
+export function createDefaultEnhancementSave(
+  character: SavedCharacterRecord,
+): EnhancementSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    totalAttempts: 0,
+    totalSuccesses: 0,
+    totalFailures: 0,
+    totalGoldSpentOnEnhancement: 0,
+    processedAttemptIds: [],
+    attempts: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function sanitizeEnhancementSave(
+  raw: Partial<EnhancementSaveData>,
+  character: SavedCharacterRecord,
+): EnhancementSaveData {
+  const seenAttemptIds = new Set<string>();
+  const cleanAttempts: EnhancementAttemptRecord[] = Array.isArray(raw.attempts)
+    ? raw.attempts
+        .filter((rec): rec is EnhancementAttemptRecord => {
+          if (!rec || typeof rec !== 'object') return false;
+          if (typeof rec.clientAttemptId !== 'string' || !rec.clientAttemptId.trim()) {
+            return false;
+          }
+          if (seenAttemptIds.has(rec.clientAttemptId)) return false;
+          const itemDef = getItemDefinition(rec.itemId);
+          if (!itemDef || !itemDef.equipSlot) return false;
+          if (
+            typeof rec.fromLevel !== 'number' ||
+            !Number.isFinite(rec.fromLevel) ||
+            rec.fromLevel < 0 ||
+            rec.fromLevel >= MAX_ENHANCEMENT_LEVEL
+          ) {
+            return false;
+          }
+          seenAttemptIds.add(rec.clientAttemptId);
+          return true;
+        })
+        .slice(0, 300)
+        .map((rec) => {
+          const itemDef = getItemDefinition(rec.itemId)!;
+          const fromLevel = clampEnhancementLevel(rec.fromLevel);
+          const succeeded = Boolean(rec.succeeded);
+          const toLevel = succeeded ? Math.min(MAX_ENHANCEMENT_LEVEL, fromLevel + 1) : fromLevel;
+          const goldSpent =
+            typeof rec.goldSpent === 'number' && Number.isFinite(rec.goldSpent)
+              ? Math.max(0, Math.floor(rec.goldSpent))
+              : 0;
+          const materialsConsumed = Array.isArray(rec.materialsConsumed)
+            ? rec.materialsConsumed
+                .filter(
+                  (m) =>
+                    m &&
+                    typeof m.itemId === 'string' &&
+                    typeof m.quantity === 'number' &&
+                    m.quantity > 0,
+                )
+                .map((m) => ({
+                  itemId: m.itemId,
+                  itemNameThai:
+                    getItemDefinition(m.itemId)?.nameThai ??
+                    (typeof m.itemNameThai === 'string' ? m.itemNameThai : m.itemId),
+                  quantity: Math.floor(m.quantity),
+                }))
+            : [];
+
+          return {
+            attemptId:
+              typeof rec.attemptId === 'string' && rec.attemptId.trim()
+                ? rec.attemptId
+                : `enh-${rec.clientAttemptId}`,
+            clientAttemptId: rec.clientAttemptId,
+            itemId: itemDef.id,
+            itemNameThai: itemDef.nameThai,
+            fromLevel,
+            toLevel,
+            succeeded,
+            rollPercent:
+              typeof rec.rollPercent === 'number' && Number.isFinite(rec.rollPercent)
+                ? Math.max(0, Math.min(100, rec.rollPercent))
+                : 0,
+            successRatePercent:
+              typeof rec.successRatePercent === 'number' &&
+              Number.isFinite(rec.successRatePercent)
+                ? Math.max(0, Math.min(100, rec.successRatePercent))
+                : 100,
+            goldSpent,
+            materialsConsumed,
+            timestamp:
+              typeof rec.timestamp === 'string' &&
+              !Number.isNaN(Date.parse(rec.timestamp))
+                ? rec.timestamp
+                : new Date().toISOString(),
+          };
+        })
+    : [];
+
+  let totalAttempts = 0;
+  let totalSuccesses = 0;
+  let totalFailures = 0;
+  let totalGoldSpentOnEnhancement = 0;
+
+  for (const att of cleanAttempts) {
+    totalAttempts += 1;
+    if (att.succeeded) {
+      totalSuccesses += 1;
+    } else {
+      totalFailures += 1;
+    }
+    totalGoldSpentOnEnhancement += att.goldSpent;
+  }
+
+  const processedSet = new Set<string>(seenAttemptIds);
+  if (Array.isArray(raw.processedAttemptIds)) {
+    for (const id of raw.processedAttemptIds) {
+      if (typeof id === 'string' && id.trim()) {
+        processedSet.add(id);
+      }
+    }
+  }
+
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    totalAttempts,
+    totalSuccesses,
+    totalFailures,
+    totalGoldSpentOnEnhancement,
+    processedAttemptIds: Array.from(processedSet).slice(0, 300),
+    attempts: cleanAttempts,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+export function loadEnhancementSaveState(
+  character: SavedCharacterRecord,
+): EnhancementSaveData {
+  const fallback = createDefaultEnhancementSave(character);
+
+  try {
+    const raw = window.localStorage.getItem(ENHANCEMENT_SAVE_KEY);
+    if (!raw) return fallback;
+
+    const parsed = JSON.parse(raw) as Partial<EnhancementSaveData> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+      return fallback;
+    }
+
+    const matchesHero =
+      parsed.characterId === character.characterId &&
+      parsed.classId === character.classId &&
+      parsed.callsign === character.callsign;
+
+    if (!matchesHero) {
+      return fallback;
+    }
+
+    return sanitizeEnhancementSave(parsed, character);
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveEnhancementSaveState(
+  data: EnhancementSaveData,
+  character: SavedCharacterRecord,
+): EnhancementSaveData {
+  const clean = sanitizeEnhancementSave(
+    {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    },
+    character,
+  );
+
+  try {
+    window.localStorage.setItem(ENHANCEMENT_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage error
+  }
+
+  return clean;
+}
+
+/**
+ * Atomically executes an equipment enhancement (+0 -> +10):
+ * - Rejects non-equippable, unowned, max-level (+10), duplicate clientAttemptId, insufficient Gold, or insufficient materials BEFORE deducting anything.
+ * - Deducts Gold and required materials strictly once confirmed and checks pass.
+ * - On success: increments enhancementLevel (+1), saves inventory, and recomputes stats deterministically.
+ * - On failure: keeps item intact at current enhancementLevel (never destroys or downgrades), consumes Gold + materials.
+ */
+export function enhanceEquipmentItemAndSave(params: {
+  character: SavedCharacterRecord;
+  questSave: QuestSaveData;
+  shopSave: ShopSaveData;
+  combatSave?: CombatSaveData;
+  currentEnhancementSave: EnhancementSaveData;
+  currentInventory: InventorySaveData;
+  itemId: string;
+  clientAttemptId: string;
+  totalXp?: number;
+  rng?: () => number;
+}): EnhancementActionResult {
+  const {
+    character,
+    questSave,
+    shopSave,
+    combatSave,
+    currentEnhancementSave,
+    currentInventory,
+    itemId,
+    clientAttemptId,
+    totalXp = character.xp,
+    rng,
+  } = params;
+
+  const currentGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    currentEnhancementSave,
+  );
+
+  if (
+    !clientAttemptId ||
+    typeof clientAttemptId !== 'string' ||
+    currentEnhancementSave.processedAttemptIds.includes(clientAttemptId)
+  ) {
+    return {
+      ok: false,
+      outcome: 'blocked',
+      reason: 'duplicate_attempt',
+      message: 'คำสั่งตีบวกซ้ำซ้อนถูกป้องกันไว้แล้ว',
+      itemId,
+      previousLevel: 0,
+      newLevel: 0,
+      successRatePercent: 0,
+      rollPercent: 0,
+      goldSpent: 0,
+      materialsConsumed: [],
+      nextEnhancementSave: currentEnhancementSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const itemDef = getItemDefinition(itemId);
+  if (!itemDef || !itemDef.equipSlot) {
+    return {
+      ok: false,
+      outcome: 'blocked',
+      reason: 'not_equippable',
+      message: itemDef
+        ? `"${itemDef.nameThai}" ไม่ใช่อุปกรณ์สวมใส่ จึงไม่สามารถนำไปตีบวกได้`
+        : 'ไม่พบข้อมูลอุปกรณ์ที่ต้องการตีบวก',
+      itemId,
+      previousLevel: 0,
+      newLevel: 0,
+      successRatePercent: 0,
+      rollPercent: 0,
+      goldSpent: 0,
+      materialsConsumed: [],
+      nextEnhancementSave: currentEnhancementSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const ownedEntry = currentInventory.items.find(
+    (entry) => entry.itemId === itemDef.id && entry.quantity > 0,
+  );
+  if (!ownedEntry) {
+    return {
+      ok: false,
+      outcome: 'blocked',
+      reason: 'not_owned',
+      message: `คุณไม่ได้ครอบครอง "${itemDef.nameThai}" จึงไม่สามารถตีบวกได้`,
+      itemId: itemDef.id,
+      previousLevel: 0,
+      newLevel: 0,
+      successRatePercent: 0,
+      rollPercent: 0,
+      goldSpent: 0,
+      materialsConsumed: [],
+      nextEnhancementSave: currentEnhancementSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const previousLevel = clampEnhancementLevel(ownedEntry.enhancementLevel);
+  const req = getEnhancementRequirement(previousLevel);
+  if (!req || previousLevel >= MAX_ENHANCEMENT_LEVEL) {
+    return {
+      ok: false,
+      outcome: 'blocked',
+      reason: 'max_level',
+      message: `"${itemDef.nameThai}" อยู่ที่ระดับสูงสุด +${MAX_ENHANCEMENT_LEVEL} แล้ว`,
+      itemId: itemDef.id,
+      previousLevel,
+      newLevel: previousLevel,
+      successRatePercent: 0,
+      rollPercent: 0,
+      goldSpent: 0,
+      materialsConsumed: [],
+      nextEnhancementSave: currentEnhancementSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (currentGold < req.goldCost) {
+    return {
+      ok: false,
+      outcome: 'blocked',
+      reason: 'insufficient_gold',
+      message: `Gold ไม่เพียงพอสำหรับตีบวก +${req.fromLevel} → +${req.toLevel} (ต้องการ ${req.goldCost} G แต่มี ${currentGold} G)`,
+      itemId: itemDef.id,
+      previousLevel,
+      newLevel: previousLevel,
+      successRatePercent: req.successRatePercent,
+      rollPercent: 0,
+      goldSpent: 0,
+      materialsConsumed: [],
+      nextEnhancementSave: currentEnhancementSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  for (const matReq of req.materials) {
+    const ownedMatQty =
+      currentInventory.items.find((entry) => entry.itemId === matReq.itemId)
+        ?.quantity ?? 0;
+    if (ownedMatQty < matReq.quantity) {
+      const matName = getItemDefinition(matReq.itemId)?.nameThai ?? matReq.itemId;
+      return {
+        ok: false,
+        outcome: 'blocked',
+        reason: 'insufficient_material',
+        message: `วัตถุดิบ "${matName}" ไม่เพียงพอ (ต้องการ ${matReq.quantity} ชิ้น แต่มี ${ownedMatQty} ชิ้น)`,
+        itemId: itemDef.id,
+        previousLevel,
+        newLevel: previousLevel,
+        successRatePercent: req.successRatePercent,
+        rollPercent: 0,
+        goldSpent: 0,
+        materialsConsumed: [],
+        nextEnhancementSave: currentEnhancementSave,
+        nextInventory: currentInventory,
+        nextGold: currentGold,
+      };
+    }
+  }
+
+  const rawRoll = (rng ?? Math.random)();
+  const boundedRoll = Number.isFinite(rawRoll)
+    ? Math.max(0, Math.min(0.9999, rawRoll))
+    : 0;
+  const rollPercent = Number((boundedRoll * 100).toFixed(2));
+  const succeeded = rollPercent < req.successRatePercent;
+  const newLevel = succeeded ? req.toLevel : previousLevel;
+
+  const materialDeductMap = new Map<string, number>(
+    req.materials.map((m) => [m.itemId, m.quantity]),
+  );
+
+  const updatedItems: InventoryStackEntry[] = [];
+  for (const entry of currentInventory.items) {
+    const deductQty = materialDeductMap.get(entry.itemId) ?? 0;
+    if (deductQty > 0) {
+      const remaining = entry.quantity - deductQty;
+      if (remaining > 0) {
+        updatedItems.push({...entry, quantity: remaining});
+      }
+      continue;
+    }
+
+    if (entry.itemId === itemDef.id) {
+      updatedItems.push({
+        ...entry,
+        ...(newLevel > 0 ? {enhancementLevel: newLevel} : {}),
+      });
+      continue;
+    }
+
+    updatedItems.push(entry);
+  }
+
+  const nextInventory = saveInventorySaveState(
+    {
+      ...currentInventory,
+      items: updatedItems,
+    },
+    character,
+    totalXp,
+  );
+
+  const materialsConsumed = req.materials.map((m) => ({
+    itemId: m.itemId,
+    itemNameThai: getItemDefinition(m.itemId)?.nameThai ?? m.itemId,
+    quantity: m.quantity,
+  }));
+
+  const nowIso = new Date().toISOString();
+  const attemptRecord: EnhancementAttemptRecord = {
+    attemptId: `enh-${itemDef.id}-${Date.now()}`,
+    clientAttemptId,
+    itemId: itemDef.id,
+    itemNameThai: itemDef.nameThai,
+    fromLevel: previousLevel,
+    toLevel: newLevel,
+    succeeded,
+    rollPercent,
+    successRatePercent: req.successRatePercent,
+    goldSpent: req.goldCost,
+    materialsConsumed,
+    timestamp: nowIso,
+  };
+
+  const nextEnhancementSave = saveEnhancementSaveState(
+    {
+      ...currentEnhancementSave,
+      processedAttemptIds: [
+        clientAttemptId,
+        ...currentEnhancementSave.processedAttemptIds,
+      ].slice(0, 300),
+      attempts: [attemptRecord, ...currentEnhancementSave.attempts].slice(0, 300),
+    },
+    character,
+  );
+
+  const nextGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    nextEnhancementSave,
+  );
+
+  const displayNameAfter = formatEnhancedItemName(itemDef.nameThai, newLevel);
+  const message = succeeded
+    ? `ตีบวกสำเร็จ! "${itemDef.nameThai}" อัปเกรดเป็น +${newLevel} (${displayNameAfter})`
+    : `ตีบวกล้มเหลว! "${displayNameAfter}" ยังคงอยู่ครบที่ระดับ +${previousLevel} (ไม่สูญหาย)`;
+
+  return {
+    ok: true,
+    outcome: succeeded ? 'success' : 'failure',
+    message,
+    itemId: itemDef.id,
+    previousLevel,
+    newLevel,
+    successRatePercent: req.successRatePercent,
+    rollPercent,
+    goldSpent: req.goldCost,
+    materialsConsumed,
+    nextEnhancementSave,
+    nextInventory,
+    nextGold,
+    attempt: attemptRecord,
+  };
+}
+
 
 
 

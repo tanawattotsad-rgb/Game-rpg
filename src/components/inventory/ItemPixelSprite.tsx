@@ -270,6 +270,37 @@ export function ItemPixelSprite({
           <rect x="5" y="12" width="6" height="2" fill="#B45309" />
         </>
       )}
+
+      {iconType === 'forge_stone' && (
+        <>
+          {/* Rough Forged Ember Ore Chunk */}
+          <rect x="4" y="3" width="8" height="2" fill="#78716C" />
+          <rect x="3" y="5" width="10" height="6" fill="#57534E" />
+          <rect x="4" y="11" width="8" height="2" fill="#44403C" />
+          <rect x="5" y="5" width="4" height="2" fill="#A8A29E" />
+          {/* Molten Forge Core Veins */}
+          <rect x="6" y="6" width="4" height="4" fill="#EA580C" />
+          <rect x="7" y="7" width="3" height="2" fill="#F97316" />
+          <rect x="8" y="7" width="1" height="2" fill="#FDE047" />
+          <rect x="11" y="4" width="1" height="1" fill="#FDE047" />
+        </>
+      )}
+
+      {iconType === 'star_crystal' && (
+        <>
+          {/* Faceted Starlight Crystal Shard */}
+          <rect x="7" y="1" width="2" height="2" fill="#E0F2FE" />
+          <rect x="6" y="3" width="4" height="2" fill="#38BDF8" />
+          <rect x="4" y="5" width="8" height="5" fill="#6366F1" />
+          <rect x="5" y="4" width="2" height="5" fill="#7DD3FC" />
+          <rect x="9" y="5" width="2" height="4" fill="#A78BFA" />
+          <rect x="7" y="6" width="2" height="3" fill="#FEF08A" />
+          <rect x="5" y="10" width="6" height="2" fill="#4338CA" />
+          <rect x="6" y="12" width="4" height="2" fill="#312E81" />
+          <rect x="2" y="4" width="1" height="1" fill="#FDE047" />
+          <rect x="13" y="6" width="1" height="1" fill="#FDE047" />
+        </>
+      )}
     </svg>
   );
 }

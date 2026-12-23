@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
+import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
 import {evaluateAllQuests, STARTER_QUESTS} from '../../data/questData';
 import {canOccupyPosition, INITIAL_WORLD_POSITION} from '../../data/worldMapData';
@@ -22,19 +23,24 @@ import type {
   SavedCharacterRecord,
   WorldSaveData,
 } from '../../types/rpg';
-import {computeCharacterProgression} from '../../utils/characterProgression';
+import {
+  computeCharacterProgression,
+  computeEffectiveCharacterStats,
+} from '../../utils/characterProgression';
 import {
   acceptQuestAndSave,
   claimQuestRewardAndSave,
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
   loadQuizSaveState,
   loadShopSaveState,
   loadWorldSaveState,
+  saveWorldSaveState,
   syncQuestRewardsToInventory,
 } from '../../utils/storage';
 import {PixelImage} from '../PixelArtIcons';
@@ -44,6 +50,13 @@ import {
   PixelQuestScrollIcon,
   QuestItemPixelSprite,
 } from './QuestIconSprite';
+import {
+  LevelUpRewardModal,
+  RewardCelebrationModal,
+  type ClaimedRewardSummaryItem,
+  type LevelUpEventData,
+  type RewardCelebrationData,
+} from './RewardCelebrationModal';
 
 type BoardTab = 'board' | 'history' | 'inventory';
 
@@ -123,6 +136,9 @@ export function QuestBoardView({
   );
   const [shopSave, setShopSave] = useState(() => loadShopSaveState(character));
   const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
+  const [enhancementSave, setEnhancementSave] = useState(() =>
+    loadEnhancementSaveState(character),
+  );
 
   const [activeTab, setActiveTab] = useState<BoardTab>('board');
   const [typeFilter, setTypeFilter] = useState<'all' | QuestType>('all');
@@ -132,6 +148,12 @@ export function QuestBoardView({
     kind: 'success' | 'info' | 'error';
     message: string;
   } | null>(null);
+  const [rewardModalData, setRewardModalData] = useState<RewardCelebrationData | null>(
+    null,
+  );
+  const [levelUpModalData, setLevelUpModalData] = useState<LevelUpEventData | null>(
+    null,
+  );
 
   useEffect(() => {
     setQuestSave(loadQuestSaveState(character));
@@ -142,9 +164,15 @@ export function QuestBoardView({
     );
     setShopSave(loadShopSaveState(character));
     setCombatSave(loadCombatSaveState(character));
+    setEnhancementSave(loadEnhancementSaveState(character));
   }, [character]);
 
-  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
+  const playerGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+  );
 
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === character.classId) ?? CHARACTER_CLASSES[0];
@@ -242,7 +270,63 @@ export function QuestBoardView({
     const nextProg = computeCharacterProgression(character.classId, nextCombinedXp);
 
     const invBase = loadInventorySaveState(character, nextCombinedXp);
-    syncQuestRewardsToInventory(character, invBase, result.nextSave, nextCombinedXp);
+    const syncedInv = syncQuestRewardsToInventory(
+      character,
+      invBase,
+      result.nextSave,
+      nextCombinedXp,
+    );
+
+    const questDef = evaluations.find((e) => e.quest.id === questId)?.quest;
+    const itemDef = questDef ? getItemDefinition(questDef.rewards.item.id) : undefined;
+    const rarity = itemDef?.rarity ?? questDef?.rewards.item.rarity;
+    const isRareItem = rarity === 'Rare' || rarity === 'Epic';
+
+    if (nextProg.level > prevProg.level) {
+      const nextEff = computeEffectiveCharacterStats(
+        character.classId,
+        nextCombinedXp,
+        syncedInv.nextInventory.equipped,
+        syncedInv.nextInventory.items,
+      );
+      const healedWorld: WorldSaveData = {
+        ...worldSave,
+        maxHp: nextEff.totals.maxHp,
+        maxMp: nextEff.totals.maxMp,
+        hp: nextEff.totals.maxHp,
+        mp: nextEff.totals.maxMp,
+        savedAt: new Date().toISOString(),
+      };
+      setWorldSave(healedWorld);
+      saveWorldSaveState(healedWorld);
+      setLevelUpModalData({
+        classId: character.classId,
+        previousLevel: prevProg.level,
+        newLevel: nextProg.level,
+        rankTitle: nextProg.rankTitle,
+        isMaxLevel: nextProg.isMaxTier,
+      });
+    }
+
+    setRewardModalData({
+      title: questDef?.titleThai ?? 'Quest Reward',
+      xpEarned: result.xpEarned,
+      goldEarned: result.goldEarned,
+      claimedCount: 1,
+      items: [
+        {
+          id: questDef?.rewards.item.id ?? questId,
+          nameThai:
+            result.itemNameThai ??
+            itemDef?.nameThai ??
+            questDef?.rewards.item.nameThai ??
+            'Reward Item',
+          quantity: 1,
+          isRare: isRareItem,
+          iconType: itemDef?.iconType ?? questDef?.rewards.item.iconType,
+        },
+      ],
+    });
 
     onPlaySuccess?.();
     setQuestSave(result.nextSave);
@@ -252,6 +336,127 @@ export function QuestBoardView({
         nextProg.level > prevProg.level
           ? `รับรางวัลสำเร็จ (+${result.xpEarned} EXP, +${result.goldEarned} Gold, ไอเทม "${result.itemNameThai}" ส่งเข้า Inventory แล้ว) · เลื่อนระดับเป็น LV.${nextProg.level} (${nextProg.rankTitle})!`
           : `รับรางวัลสำเร็จ (+${result.xpEarned} EXP, +${result.goldEarned} Gold, ไอเทม "${result.itemNameThai}" ส่งเข้า Inventory แล้ว)!`,
+    });
+  };
+
+  const handleClaimAllRewards = () => {
+    const readyList = evaluations.filter((e) => e.status === 'completed');
+    if (readyList.length === 0) {
+      onPlayError?.();
+      setFeedbackBanner({
+        kind: 'info',
+        message: 'ยังไม่มีรางวัลภารกิจที่พร้อมกดรับทั้งหมดในขณะนี้',
+      });
+      return;
+    }
+
+    const prevProg = computeCharacterProgression(character.classId, totalCombinedXp);
+    let runningQuestSave = questSave;
+    let totalXpEarned = 0;
+    let totalGoldEarned = 0;
+    let claimedCount = 0;
+    const claimedItems: ClaimedRewardSummaryItem[] = [];
+
+    for (const ev of readyList) {
+      const res = claimQuestRewardAndSave(
+        character,
+        runningQuestSave,
+        ev.quest.id,
+        learningProgress,
+        quizSave,
+        worldSave,
+        combatSave,
+      );
+      if (!res.claimedNow) continue;
+      runningQuestSave = res.nextSave;
+      totalXpEarned += res.xpEarned;
+      totalGoldEarned += res.goldEarned;
+      claimedCount += 1;
+
+      const itemDef = getItemDefinition(ev.quest.rewards.item.id);
+      const rarity = itemDef?.rarity ?? ev.quest.rewards.item.rarity;
+      const isRareItem = rarity === 'Rare' || rarity === 'Epic';
+      claimedItems.push({
+        id: ev.quest.rewards.item.id,
+        nameThai:
+          res.itemNameThai ??
+          itemDef?.nameThai ??
+          ev.quest.rewards.item.nameThai ??
+          'Reward Item',
+        quantity: 1,
+        isRare: isRareItem,
+        iconType: itemDef?.iconType ?? ev.quest.rewards.item.iconType,
+      });
+    }
+
+    if (claimedCount === 0) {
+      onPlayError?.();
+      setFeedbackBanner({
+        kind: 'error',
+        message: 'รางวัลเหล่านี้ถูกรับไปแล้ว ไม่สามารถรับซ้ำได้',
+      });
+      return;
+    }
+
+    const nextCombinedXp = computeCombinedCharacterXp({
+      worldXp: worldSave.xp,
+      learningXp: learningProgress.earnedLearningXp,
+      quizXp: quizSave.totalQuizXpEarned,
+      questXp: runningQuestSave.totalQuestXpEarned,
+      combatXp: combatSave.totalCombatXpEarned,
+    });
+    const nextProg = computeCharacterProgression(character.classId, nextCombinedXp);
+
+    const invBase = loadInventorySaveState(character, nextCombinedXp);
+    const syncedInv = syncQuestRewardsToInventory(
+      character,
+      invBase,
+      runningQuestSave,
+      nextCombinedXp,
+    );
+
+    if (nextProg.level > prevProg.level) {
+      const nextEff = computeEffectiveCharacterStats(
+        character.classId,
+        nextCombinedXp,
+        syncedInv.nextInventory.equipped,
+        syncedInv.nextInventory.items,
+      );
+      const healedWorld: WorldSaveData = {
+        ...worldSave,
+        maxHp: nextEff.totals.maxHp,
+        maxMp: nextEff.totals.maxMp,
+        hp: nextEff.totals.maxHp,
+        mp: nextEff.totals.maxMp,
+        savedAt: new Date().toISOString(),
+      };
+      setWorldSave(healedWorld);
+      saveWorldSaveState(healedWorld);
+      setLevelUpModalData({
+        classId: character.classId,
+        previousLevel: prevProg.level,
+        newLevel: nextProg.level,
+        rankTitle: nextProg.rankTitle,
+        isMaxLevel: nextProg.isMaxTier,
+      });
+    }
+
+    setRewardModalData({
+      title: `Claimed All (${claimedCount})`,
+      xpEarned: totalXpEarned,
+      goldEarned: totalGoldEarned,
+      claimedCount,
+      items: claimedItems,
+    });
+
+    onPlaySuccess?.();
+    setQuestSave(runningQuestSave);
+    setFeedbackBanner({
+      kind: 'success',
+      message:
+        nextProg.level > prevProg.level
+          ? `รับรางวัลทั้งหมด ${claimedCount} ภารกิจสำเร็จ (+${totalXpEarned} EXP, +${totalGoldEarned} Gold) · เลื่อนระดับเป็น LV.${nextProg.level}!`
+          : `รับรางวัลทั้งหมด ${claimedCount} ภารกิจสำเร็จ (+${totalXpEarned} EXP, +${totalGoldEarned} Gold)!`,
     });
   };
 
@@ -479,6 +684,17 @@ export function QuestBoardView({
             <Backpack className="w-4 h-4 shrink-0" />
             <span>กระเป๋าไอเทม ({questSave.inventoryItems.length})</span>
           </button>
+
+          {readyToClaimCount > 0 && (
+            <button
+              type="button"
+              onClick={handleClaimAllRewards}
+              className="pixel-btn-primary sm:ml-auto inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>CLAIM ALL ({readyToClaimCount})</span>
+            </button>
+          )}
         </div>
 
         {/* TAB 1: QUEST BOARD */}
@@ -823,6 +1039,28 @@ export function QuestBoardView({
           onClose={() => {
             onPlayClick();
             setSelectedQuestId(null);
+          }}
+        />
+      )}
+
+      {/* Reward Celebration Modal (Android Landscape Fit) */}
+      {rewardModalData && (
+        <RewardCelebrationModal
+          data={rewardModalData}
+          onClose={() => {
+            onPlayClick();
+            setRewardModalData(null);
+          }}
+        />
+      )}
+
+      {/* Level Up Reward Modal */}
+      {levelUpModalData && (
+        <LevelUpRewardModal
+          data={levelUpModalData}
+          onClose={() => {
+            onPlayClick();
+            setLevelUpModalData(null);
           }}
         />
       )}

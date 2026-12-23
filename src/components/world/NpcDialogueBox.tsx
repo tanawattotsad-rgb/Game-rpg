@@ -11,6 +11,7 @@ interface NpcDialogueBoxProps {
   onClose: () => void;
   questPanel?: ReactNode;
   shopPanel?: ReactNode;
+  blacksmithPanel?: ReactNode;
 }
 
 export function NpcDialogueBox({
@@ -20,6 +21,7 @@ export function NpcDialogueBox({
   onClose,
   questPanel,
   shopPanel,
+  blacksmithPanel,
 }: NpcDialogueBoxProps) {
   const totalLines = npc.dialogueLines.length;
   const currentText = npc.dialogueLines[lineIndex] ?? '';
@@ -30,7 +32,12 @@ export function NpcDialogueBox({
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
-      } else if ((e.key === 'Enter' || e.key === ' ') && !questPanel && !shopPanel) {
+      } else if (
+        (e.key === 'Enter' || e.key === ' ') &&
+        !questPanel &&
+        !shopPanel &&
+        !blacksmithPanel
+      ) {
         e.preventDefault();
         if (hasNextLine) {
           onNextLine();
@@ -42,7 +49,7 @@ export function NpcDialogueBox({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasNextLine, onNextLine, onClose, questPanel, shopPanel]);
+  }, [hasNextLine, onNextLine, onClose, questPanel, shopPanel, blacksmithPanel]);
 
   return (
     <div
@@ -100,6 +107,9 @@ export function NpcDialogueBox({
 
         {/* Optional Interactive Shop Panel for Merchant NPC */}
         {shopPanel}
+
+        {/* Optional Interactive Blacksmith Panel for Blacksmith NPC */}
+        {blacksmithPanel}
 
         {/* Footer Controls: Next Message & Close Dialogue */}
         <div className="mt-3 sm:mt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">

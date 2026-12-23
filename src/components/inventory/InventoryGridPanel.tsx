@@ -11,6 +11,12 @@ import {
   ITEM_CATEGORY_LABELS,
   RARITY_STYLES,
 } from '../../data/itemData';
+import {
+  clampEnhancementLevel,
+  formatEnhancedItemName,
+  getEffectiveItemStatBonuses,
+  getEnhancementTierStyle,
+} from '../../data/enhancementData';
 import type {
   CharacterClassId,
   EquipmentSlotId,
@@ -238,10 +244,15 @@ export function InventoryGridPanel({
               ? isItemCompatibleWithClass(def, classId)
               : true;
             const isSelected = selectedItemId === def.id;
+            const enhLevel = def.equipSlot
+              ? clampEnhancementLevel(entry.enhancementLevel)
+              : 0;
+            const tierStyle = getEnhancementTierStyle(enhLevel);
+            const effBonuses = getEffectiveItemStatBonuses(def, enhLevel);
 
             const statPreview: string[] = [];
-            if (def.statBonuses.atk > 0) statPreview.push(`ATK+${def.statBonuses.atk}`);
-            if (def.statBonuses.def > 0) statPreview.push(`DEF+${def.statBonuses.def}`);
+            if (effBonuses.atk > 0) statPreview.push(`ATK+${effBonuses.atk}`);
+            if (effBonuses.def > 0) statPreview.push(`DEF+${effBonuses.def}`);
 
             return (
               <button
@@ -257,10 +268,22 @@ export function InventoryGridPanel({
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div
-                    className="w-10 h-10 sm:w-11 sm:h-11 bg-[#0D1021] border flex items-center justify-center shrink-0"
-                    style={{borderColor: rarity.borderHex}}
+                    className="relative w-10 h-10 sm:w-11 sm:h-11 bg-[#0D1021] border flex items-center justify-center shrink-0"
+                    style={{borderColor: enhLevel > 0 ? tierStyle.borderHex : rarity.borderHex}}
                   >
                     <ItemPixelSprite iconType={def.iconType} className="w-7 h-7 sm:w-8 sm:h-8" />
+                    {enhLevel > 0 && (
+                      <span
+                        className="absolute -bottom-1 -right-1 px-1 py-px font-pixel text-[8px] font-bold leading-none border tabular-nums"
+                        style={{
+                          backgroundColor: tierStyle.bgHex,
+                          borderColor: tierStyle.borderHex,
+                          color: tierStyle.textHex,
+                        }}
+                      >
+                        +{enhLevel}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-end gap-0.5 text-right">
@@ -286,7 +309,7 @@ export function InventoryGridPanel({
                     {rarity.labelThai} · {ITEM_CATEGORY_LABELS[def.category]}
                   </div>
                   <div className="text-xs sm:text-sm font-bold text-white truncate">
-                    {def.nameThai}
+                    {formatEnhancedItemName(def.nameThai, enhLevel)}
                   </div>
                   {statPreview.length > 0 ? (
                     <div className="font-pixel text-[9px] text-[#2EE59D] truncate tabular-nums">

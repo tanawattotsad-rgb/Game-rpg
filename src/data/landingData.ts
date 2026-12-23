@@ -132,38 +132,64 @@ export const SAMPLE_MINI_QUESTIONS: SampleLessonQuestion[] = [
   },
 ];
 
-export const LEVEL_PROGRESSION_TIERS: LevelTier[] = [
-  {
-    level: 1,
-    rankTitle: 'Novice Explorer',
-    requiredXp: 0,
-    unlockNote: 'เริ่มต้นการเดินทางและเลือกอาชีพประจำตัว',
+export const MAX_CHARACTER_LEVEL = 50;
+
+/**
+ * EXP required to advance from `currentLevel` to `currentLevel + 1`.
+ * Formula: Current Level × 20 (LV.1=20, LV.2=40, ..., LV.49=980).
+ */
+export function getXpRequiredForNextLevel(currentLevel: number): number {
+  const safeLv = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(currentLevel)));
+  if (safeLv >= MAX_CHARACTER_LEVEL) return 0;
+  return safeLv * 20;
+}
+
+/**
+ * Total cumulative EXP needed to reach `targetLevel` from LV.1.
+ * Closed form: 10 × L × (L - 1). LV.1=0, LV.2=20, LV.3=60, LV.4=120, LV.5=200, LV.50=24500.
+ */
+export function getCumulativeXpForLevel(targetLevel: number): number {
+  const safeLv = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.floor(targetLevel)));
+  return 10 * safeLv * (safeLv - 1);
+}
+
+function getRankTitleForLevel(level: number): string {
+  if (level >= 50) return 'EduSpace Legend';
+  if (level >= 40) return 'Mythic Champion';
+  if (level >= 30) return 'Celestial Warden';
+  if (level >= 20) return 'Arcane Sage';
+  if (level >= 15) return 'Chronicle Knight';
+  if (level >= 10) return 'Grand Scholar';
+  if (level >= 5) return 'Sanctum Vanguard';
+  if (level >= 3) return 'Academy Ranger';
+  if (level >= 2) return 'Rune Apprentice';
+  return 'Novice Explorer';
+}
+
+function getUnlockNoteForLevel(level: number): string {
+  if (level === 1) return 'เริ่มต้นการเดินทางและเลือกอาชีพประจำตัว';
+  if (level === 2) return 'ปลดล็อกพลังสายอาชีพขั้นต้นและกระเป๋าอุปกรณ์';
+  if (level === 5) return 'ผ่านระดับต้น พร้อมท้าทายหมาป่าและซากศิลา';
+  if (level === 10) return 'นักผจญภัยผู้ชำนาญ พร้อมล่ามินิบอสพงไพร';
+  if (level === 20) return 'ยอดนักปราชญ์แห่งหอวิชาการ EduSpace';
+  if (level === 30) return 'ผู้พิทักษ์แห่งอาณาจักร เสริมพลังอุปกรณ์เต็มพิกัด';
+  if (level === 40) return 'วีรบุรุษระดับตำนานของกิลด์นักผจญภัย';
+  if (level === 50) return 'ระดับสูงสุด MAX LEVEL · สมญา EduSpace Legend!';
+  return `เพิ่มค่าสถานะตามสายอาชีพและเตรียมพร้อมสู่ LV.${Math.min(MAX_CHARACTER_LEVEL, level + 1)}`;
+}
+
+export const LEVEL_PROGRESSION_TIERS: LevelTier[] = Array.from(
+  {length: MAX_CHARACTER_LEVEL},
+  (_, idx) => {
+    const level = idx + 1;
+    return {
+      level,
+      rankTitle: getRankTitleForLevel(level),
+      requiredXp: getCumulativeXpForLevel(level),
+      unlockNote: getUnlockNoteForLevel(level),
+    };
   },
-  {
-    level: 2,
-    rankTitle: 'Rune Apprentice',
-    requiredXp: 100,
-    unlockNote: 'ปลดล็อกสกิลประจำอาชีพขั้นที่ 1 และกระเป๋าไอเทม',
-  },
-  {
-    level: 3,
-    rankTitle: 'Academy Ranger',
-    requiredXp: 250,
-    unlockNote: 'เข้าสู่ภารกิจประจำวันระดับกลางและโบนัส Streak',
-  },
-  {
-    level: 4,
-    rankTitle: 'Sanctum Vanguard',
-    requiredXp: 450,
-    unlockNote: 'พร้อมท้าทายบอสประจำด่านและสะสมเครื่องรางหายาก',
-  },
-  {
-    level: 5,
-    rankTitle: 'Grand Scholar',
-    requiredXp: 700,
-    unlockNote: 'ปลดล็อกสมญาผู้พิชิตวิหารแห่งปัญญา',
-  },
-];
+);
 
 export const BOSS_PREVIEW: BossEncounterPreview = {
   englishName: 'ANCIENT RUNE GOLEM',

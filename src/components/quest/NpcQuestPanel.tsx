@@ -9,6 +9,7 @@ interface NpcQuestPanelProps {
   feedbackMessage: string;
   onAcceptQuest: (questId: string) => void;
   onClaimReward: (questId: string) => void;
+  onClaimAll?: () => void;
   onOpenQuestBoard: () => void;
 }
 
@@ -25,6 +26,7 @@ export function NpcQuestPanel({
   feedbackMessage,
   onAcceptQuest,
   onClaimReward,
+  onClaimAll,
   onOpenQuestBoard,
 }: NpcQuestPanelProps) {
   const [selectedFilter, setSelectedFilter] = useState<'pending' | 'all'>('pending');
@@ -100,6 +102,18 @@ export function NpcQuestPanel({
           </button>
         </div>
       </div>
+
+      {/* Ready-to-Claim Bulk Action */}
+      {readyToClaimCount > 0 && onClaimAll && (
+        <button
+          type="button"
+          onClick={onClaimAll}
+          className="pixel-btn-primary w-full min-h-[44px] inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-bold cursor-pointer"
+        >
+          <Sparkles className="w-4 h-4 shrink-0" />
+          <span>CLAIM ALL ({readyToClaimCount} รางวัลพร้อมรับ)</span>
+        </button>
+      )}
 
       {/* Live Action Feedback */}
       {feedbackMessage && (

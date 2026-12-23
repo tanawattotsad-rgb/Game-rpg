@@ -1,4 +1,12 @@
-import {memo, useCallback, useEffect, useRef, useState} from 'react';
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import {MONSTERS} from '../../data/combatData';
 import {VILLAGE_NPCS} from '../../data/npcData';
 import {
@@ -9,6 +17,7 @@ import {
 } from '../../data/worldMapData';
 import type {
   CharacterClassId,
+  Direction,
   MonsterDefinition,
   MonsterId,
   NpcDefinition,
@@ -21,19 +30,44 @@ import {NpcEntity} from './NpcEntity';
 import {WorldTileSprite} from './PixelWorldSprites';
 import {Player} from './Player';
 
+export interface WorldRewardPopup {
+  id: string;
+  text: string;
+  tone: 'xp' | 'gold' | 'item' | 'level';
+  x: number;
+  y: number;
+}
+
+export interface WorldMapHandle {
+  /** Updates player transform and wakes smooth camera damping directly on DOM without React re-render */
+  syncPlayerPosition: (pos: WorldPositionState) => void;
+}
+
 const WorldTileCell = memo(function WorldTileCell({
   type,
   waterFrame,
+  variant,
 }: {
   type: TileType;
-  waterFrame: 0 | 1;
+  waterFrame: 0 | 1 | 2;
+  variant: 0 | 1 | 2 | 3;
 }) {
   return (
     <div style={{width: `${TILE_PIXEL_SIZE}px`, height: `${TILE_PIXEL_SIZE}px`}}>
-      <WorldTileSprite type={type} waterFrame={waterFrame} />
+      <WorldTileSprite type={type} waterFrame={waterFrame} variant={variant} />
     </div>
   );
 });
+
+/** Precomputed static ambient daylight mote coordinates (zero per-frame allocations) */
+const AMBIENT_MOTES = [
+  {left: '14%', top: '28%', delay: '0s', size: 4},
+  {left: '33%', top: '62%', delay: '1.8s', size: 3},
+  {left: '52%', top: '34%', delay: '3.2s', size: 4},
+  {left: '68%', top: '70%', delay: '0.9s', size: 3},
+  {left: '82%', top: '42%', delay: '4.1s', size: 4},
+  {left: '24%', top: '78%', delay: '2.5s', size: 3},
+] as const;
 
 interface WorldMapProps {
   playerPos: WorldPositionState;
@@ -46,11 +80,13 @@ interface WorldMapProps {
   onTalkNpc: (npc: NpcDefinition) => void;
   nearbyMonsterId?: MonsterId | null;
   onEngageMonster?: (monster: MonsterDefinition) => void;
+  rewardPopups?: WorldRewardPopup[];
+  stepDust?: {x: number; y: number; key: number} | null;
 }
 
-const CAMERA_DAMPING = 10;
+const CAMERA_DAMPING = 11;
 
-function computeClampedCameraTarget(
+function computeClampedCameraOffset(
   px: number,
   py: number,
   vw: number,
@@ -61,43 +97,71 @@ function computeClampedCameraTarget(
   const playerCenterX = (px + 0.5) * TILE_PIXEL_SIZE;
   const playerCenterY = (py + 0.5) * TILE_PIXEL_SIZE;
 
-  const maxCamX = Math.max(0, mapW - vw);
-  const maxCamY = Math.max(0, mapH - vh);
+  // Center map cleanly if viewport exceeds map size (e.g., 20:9 ultrawide or desktop)
+  const targetX =
+    vw >= mapW
+      ? -(vw - mapW) / 2
+      : Math.max(0, Math.min(mapW - vw, playerCenterX - vw / 2));
 
-  return {
-    x: Math.max(0, Math.min(maxCamX, playerCenterX - vw / 2)),
-    y: Math.max(0, Math.min(maxCamY, playerCenterY - vh / 2)),
-  };
+  const targetY =
+    vh >= mapH
+      ? -(vh - mapH) / 2
+      : Math.max(0, Math.min(mapH - vh, playerCenterY - vh / 2));
+
+  return {x: targetX, y: targetY};
 }
 
-export function WorldMap({
-  playerPos,
-  walkFrame,
-  isMoving,
-  classId,
-  callsign,
-  nearbyNpcId,
-  talkingNpcId,
-  onTalkNpc,
-  nearbyMonsterId = null,
-  onEngageMonster,
-}: WorldMapProps) {
+function getNpcFacingTowardPlayer(
+  npc: NpcDefinition,
+  playerPos: WorldPositionState,
+): Direction {
+  const dx = playerPos.x - npc.x;
+  const dy = playerPos.y - npc.y;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0 ? 'right' : 'left';
+  }
+  return dy >= 0 ? 'down' : 'up';
+}
+
+export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function WorldMap(
+  {
+    playerPos,
+    walkFrame,
+    isMoving,
+    classId,
+    callsign,
+    nearbyNpcId,
+    talkingNpcId,
+    onTalkNpc,
+    nearbyMonsterId = null,
+    onEngageMonster,
+    rewardPopups = [],
+    stepDust = null,
+  },
+  ref,
+) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const cameraLayerRef = useRef<HTMLDivElement | null>(null);
-  const [viewportSize, setViewportSize] = useState({width: 360, height: 320});
-  const [waterFrame, setWaterFrame] = useState<0 | 1>(0);
+  const playerElRef = useRef<HTMLDivElement | null>(null);
+  const viewportSizeRef = useRef({width: 360, height: 320});
+  const [waterFrame, setWaterFrame] = useState<0 | 1 | 2>(0);
 
   const mapPixelWidth = WORLD_COLS * TILE_PIXEL_SIZE;
   const mapPixelHeight = WORLD_ROWS * TILE_PIXEL_SIZE;
 
   // Refs for smooth 60fps camera damping without causing full-grid React re-renders
-  const targetRef = useRef({x: 0, y: 0});
+  const targetCamRef = useRef({x: 0, y: 0});
   const currentCamRef = useRef({x: 0, y: 0});
   const hasSnappedRef = useRef(false);
   const latestPlayerPosRef = useRef(playerPos);
-  latestPlayerPosRef.current = playerPos;
   const cameraRafRef = useRef<number | null>(null);
   const lastCamTimeRef = useRef<number>(0);
+
+  const applyCameraTransform = useCallback((camX: number, camY: number) => {
+    const el = cameraLayerRef.current;
+    if (!el) return;
+    el.style.transform = `translate3d(${-Math.round(camX * 2) / 2}px, ${-Math.round(camY * 2) / 2}px, 0)`;
+  }, []);
 
   const stepCameraRef = useRef<(now: number) => void>(() => {});
   stepCameraRef.current = (now: number) => {
@@ -105,7 +169,7 @@ export function WorldMap({
     lastCamTimeRef.current = now;
 
     const cur = currentCamRef.current;
-    const tgt = targetRef.current;
+    const tgt = targetCamRef.current;
     const alpha = 1 - Math.exp(-CAMERA_DAMPING * dt);
 
     const dx = tgt.x - cur.x;
@@ -117,9 +181,7 @@ export function WorldMap({
 
     if (nextX !== cur.x || nextY !== cur.y) {
       currentCamRef.current = {x: nextX, y: nextY};
-      if (cameraLayerRef.current) {
-        cameraLayerRef.current.style.transform = `translate3d(${-Math.round(nextX * 10) / 10}px, ${-Math.round(nextY * 10) / 10}px, 0)`;
-      }
+      applyCameraTransform(nextX, nextY);
     }
 
     if (settled) {
@@ -136,7 +198,49 @@ export function WorldMap({
     }
   }, []);
 
-  // Measure viewport cleanly on resize and Android orientation changes
+  const syncPlayerPosition = useCallback(
+    (pos: WorldPositionState) => {
+      latestPlayerPosRef.current = pos;
+
+      // Update player node directly for zero-jitter 60fps movement
+      const playerNode = playerElRef.current;
+      if (playerNode) {
+        playerNode.style.transform = `translate3d(${pos.x * TILE_PIXEL_SIZE}px, ${pos.y * TILE_PIXEL_SIZE}px, 0)`;
+        playerNode.style.zIndex = String(Math.round(pos.y * 10) + 10);
+      }
+
+      const vw = viewportSizeRef.current.width;
+      const vh = viewportSizeRef.current.height;
+      const nextTarget = computeClampedCameraOffset(
+        pos.x,
+        pos.y,
+        vw,
+        vh,
+        mapPixelWidth,
+        mapPixelHeight,
+      );
+      targetCamRef.current = nextTarget;
+
+      if (!hasSnappedRef.current) {
+        hasSnappedRef.current = true;
+        currentCamRef.current = nextTarget;
+        applyCameraTransform(nextTarget.x, nextTarget.y);
+      } else {
+        ensureCameraRunning();
+      }
+    },
+    [applyCameraTransform, ensureCameraRunning, mapPixelHeight, mapPixelWidth],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      syncPlayerPosition,
+    }),
+    [syncPlayerPosition],
+  );
+
+  // Measure viewport cleanly on resize and Android orientation/aspect ratio changes
   useEffect(() => {
     const node = viewportRef.current;
     if (!node) return;
@@ -144,62 +248,34 @@ export function WorldMap({
     const updateSize = () => {
       const nextW = node.clientWidth;
       const nextH = node.clientHeight;
-      setViewportSize({width: nextW, height: nextH});
-      const currentPos = latestPlayerPosRef.current;
-      const snapped = computeClampedCameraTarget(
-        currentPos.x,
-        currentPos.y,
+      viewportSizeRef.current = {width: nextW, height: nextH};
+      const curPos = latestPlayerPosRef.current;
+      const snapped = computeClampedCameraOffset(
+        curPos.x,
+        curPos.y,
         nextW,
         nextH,
         mapPixelWidth,
         mapPixelHeight,
       );
-      targetRef.current = snapped;
+      targetCamRef.current = snapped;
       currentCamRef.current = snapped;
-      if (cameraLayerRef.current) {
-        cameraLayerRef.current.style.transform = `translate3d(${-snapped.x}px, ${-snapped.y}px, 0)`;
-      }
+      hasSnappedRef.current = true;
+      applyCameraTransform(snapped.x, snapped.y);
     };
 
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [mapPixelWidth, mapPixelHeight]);
+  }, [applyCameraTransform, mapPixelHeight, mapPixelWidth]);
 
-  // Update target camera coordinate whenever player moves and wake camera loop on demand
+  // Keep camera synced when playerPos updates via React (initial load / reset spawn)
   useEffect(() => {
-    const target = computeClampedCameraTarget(
-      playerPos.x,
-      playerPos.y,
-      viewportSize.width,
-      viewportSize.height,
-      mapPixelWidth,
-      mapPixelHeight,
-    );
-    targetRef.current = target;
+    syncPlayerPosition(playerPos);
+  }, [playerPos, syncPlayerPosition]);
 
-    if (!hasSnappedRef.current) {
-      hasSnappedRef.current = true;
-      currentCamRef.current = target;
-      if (cameraLayerRef.current) {
-        cameraLayerRef.current.style.transform = `translate3d(${-target.x}px, ${-target.y}px, 0)`;
-      }
-      return;
-    }
-
-    ensureCameraRunning();
-  }, [
-    playerPos.x,
-    playerPos.y,
-    viewportSize.width,
-    viewportSize.height,
-    mapPixelWidth,
-    mapPixelHeight,
-    ensureCameraRunning,
-  ]);
-
-  // Cleanup camera animation frame on unmount
+  // Cleanup camera rAF on unmount
   useEffect(() => {
     return () => {
       if (cameraRafRef.current !== null) {
@@ -209,11 +285,11 @@ export function WorldMap({
     };
   }, []);
 
-  // Gentle 2-frame river shimmer
+  // Gentle 3-frame flowing river animation
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setWaterFrame((prev) => (prev === 0 ? 1 : 0));
-    }, 650);
+      setWaterFrame((prev) => ((prev + 1) % 3) as 0 | 1 | 2);
+    }, 480);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -232,7 +308,7 @@ export function WorldMap({
           height: `${mapPixelHeight}px`,
         }}
       >
-        {/* 24x18 Pixel Tile Grid */}
+        {/* 24x18 High-Detail Pixel Tile Grid with Deterministic Organic Variation */}
         <div
           className="grid"
           style={{
@@ -241,45 +317,80 @@ export function WorldMap({
           }}
         >
           {STARTER_VILLAGE_GRID.map((row, rowIdx) =>
-            row.map((tileType, colIdx) => (
-              <WorldTileCell
-                key={`${colIdx}-${rowIdx}`}
-                type={tileType}
-                waterFrame={tileType === 'water' ? waterFrame : 0}
-              />
-            )),
+            row.map((tileType, colIdx) => {
+              const variant = ((colIdx * 7 + rowIdx * 13) % 4) as 0 | 1 | 2 | 3;
+              return (
+                <WorldTileCell
+                  key={`${colIdx}-${rowIdx}`}
+                  type={tileType}
+                  waterFrame={tileType === 'water' ? waterFrame : 0}
+                  variant={variant}
+                />
+              );
+            }),
           )}
         </div>
 
-        {/* Landmark Labels on Map Buildings */}
+        {/* Crisp Map Landmark Labels */}
         <div
-          className="absolute pointer-events-none px-1.5 py-0.5 bg-[#0D1021]/85 border border-[#F5B82E]"
-          style={{left: `${4.3 * TILE_PIXEL_SIZE}px`, top: `${1.3 * TILE_PIXEL_SIZE}px`}}
+          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/82 border border-[#F5B82E]/90"
+          style={{left: `${4.2 * TILE_PIXEL_SIZE}px`, top: `${1.25 * TILE_PIXEL_SIZE}px`}}
         >
-          <span className="font-pixel text-[9px] text-[#F5B82E] whitespace-nowrap">
-            ACADEMY HALL
+          <span className="font-pixel text-[8px] text-[#FDE68A] whitespace-nowrap block leading-none">
+            ACADEMY
           </span>
         </div>
 
         <div
-          className="absolute pointer-events-none px-1.5 py-0.5 bg-[#0D1021]/85 border border-[#38BDF8]"
-          style={{left: `${17.7 * TILE_PIXEL_SIZE}px`, top: `${1.3 * TILE_PIXEL_SIZE}px`}}
+          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/82 border border-[#38BDF8]/90"
+          style={{left: `${17.9 * TILE_PIXEL_SIZE}px`, top: `${1.25 * TILE_PIXEL_SIZE}px`}}
         >
-          <span className="font-pixel text-[9px] text-[#38BDF8] whitespace-nowrap">
-            GUILD HOUSE
+          <span className="font-pixel text-[8px] text-[#BAE6FD] whitespace-nowrap block leading-none">
+            GUILD &amp; SHOP
           </span>
         </div>
 
-        {/* Village NPCs */}
-        {VILLAGE_NPCS.map((npc) => (
-          <NpcEntity
-            key={npc.id}
-            npc={npc}
-            isNearby={nearbyNpcId === npc.id}
-            isTalking={talkingNpcId === npc.id}
-            onTalkClick={onTalkNpc}
+        <div
+          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/82 border border-[#F97316]/90"
+          style={{left: `${18.3 * TILE_PIXEL_SIZE}px`, top: `${10.35 * TILE_PIXEL_SIZE}px`}}
+        >
+          <span className="font-pixel text-[8px] text-[#FDBA74] whitespace-nowrap block leading-none">
+            FORGE
+          </span>
+        </div>
+
+        {/* Walking Footstep Dust Puff */}
+        {stepDust && (
+          <div
+            key={stepDust.key}
+            aria-hidden="true"
+            className="world-step-dust absolute pointer-events-none w-3 h-2 bg-[#E6D5B8]/70"
+            style={{
+              left: `${(stepDust.x + 0.5) * TILE_PIXEL_SIZE}px`,
+              top: `${(stepDust.y + 0.85) * TILE_PIXEL_SIZE}px`,
+              zIndex: Math.round(stepDust.y * 10) + 5,
+            }}
           />
-        ))}
+        )}
+
+        {/* Stationary Village NPCs (Naturally Turn Toward Player When Within Range) */}
+        {VILLAGE_NPCS.map((npc) => {
+          const isNear = nearbyNpcId === npc.id;
+          return (
+            <NpcEntity
+              key={npc.id}
+              npc={npc}
+              isNearby={isNear}
+              isTalking={talkingNpcId === npc.id}
+              overrideFacing={
+                isNear || talkingNpcId === npc.id
+                  ? getNpcFacingTowardPlayer(npc, playerPos)
+                  : undefined
+              }
+              onTalkClick={onTalkNpc}
+            />
+          );
+        })}
 
         {/* Designated Area Monster Spawns */}
         {MONSTERS.map((monster) => {
@@ -299,7 +410,7 @@ export function WorldMap({
               }}
             >
               <div
-                className={`-mt-4 px-1 py-[1px] bg-[#0D1021]/90 border text-[8px] font-pixel whitespace-nowrap pointer-events-none ${
+                className={`-mt-4 px-1 py-[1px] bg-[#0D1021]/85 border text-[7.5px] font-pixel whitespace-nowrap pointer-events-none ${
                   isNear ? 'border-[#F5B82E] text-[#FDE68A]' : 'border-[#FB7185] text-[#FECACA]'
                 }`}
               >
@@ -316,8 +427,9 @@ export function WorldMap({
           );
         })}
 
-        {/* Player Character Sprite */}
+        {/* Player Character Sprite (Direct DOM Ref Updates for 60fps Android Smoothness) */}
         <Player
+          ref={playerElRef}
           x={playerPos.x}
           y={playerPos.y}
           direction={playerPos.direction}
@@ -326,7 +438,53 @@ export function WorldMap({
           classId={classId}
           callsign={callsign}
         />
+
+        {/* Floating World Reward Popups (+EXP, +Gold, Item, Level Up) */}
+        {rewardPopups.map((popup) => (
+          <div
+            key={popup.id}
+            role="status"
+            className={`world-reward-float absolute pointer-events-none font-pixel text-[10px] sm:text-xs font-bold whitespace-nowrap px-1.5 py-0.5 bg-[#0D1021]/85 border z-40 shadow-md ${
+              popup.tone === 'level'
+                ? 'border-[#F5B82E] text-[#FEF08A]'
+                : popup.tone === 'gold'
+                  ? 'border-[#F5B82E] text-[#FDE68A]'
+                  : popup.tone === 'item'
+                    ? 'border-[#38BDF8] text-[#BAE6FD]'
+                    : 'border-[#2EE59D] text-[#A7F3D0]'
+            }`}
+            style={{
+              left: `${(popup.x + 0.5) * TILE_PIXEL_SIZE}px`,
+              top: `${(popup.y - 0.35) * TILE_PIXEL_SIZE}px`,
+            }}
+          >
+            {popup.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Subtle Ambient Daylight Motes & Soft Edge Vignette (Pure CSS Compositor, Zero Re-renders) */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        {AMBIENT_MOTES.map((mote, i) => (
+          <span
+            key={i}
+            className="world-ambient-mote absolute bg-[#FEF08A]/55"
+            style={{
+              left: mote.left,
+              top: mote.top,
+              width: `${mote.size}px`,
+              height: `${mote.size}px`,
+              animationDelay: mote.delay,
+            }}
+          />
+        ))}
+        <div
+          className="absolute inset-0"
+          style={{
+            boxShadow: 'inset 0 0 42px rgba(8, 13, 24, 0.38)',
+          }}
+        />
       </div>
     </div>
   );
-}
+});

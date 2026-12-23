@@ -4,6 +4,7 @@ import {
   Backpack,
   BookOpen,
   CheckCircle2,
+  Hammer,
   Heart,
   ScrollText,
   Shield,
@@ -29,6 +30,7 @@ import {
   computePlayerGold,
   equipInventoryItemAndSave,
   loadCombatSaveState,
+  loadEnhancementSaveState,
   loadInventorySaveState,
   loadInventoryUiPreferences,
   loadLearningProgress,
@@ -57,6 +59,7 @@ interface InventoryEquipmentViewProps {
   onOpenQuestBoard: () => void;
   onOpenLearningHub: () => void;
   onOpenShop?: () => void;
+  onOpenBlacksmith?: () => void;
   onPlayClick: () => void;
   onPlaySuccess?: () => void;
   onPlayError?: () => void;
@@ -68,6 +71,7 @@ export function InventoryEquipmentView({
   onOpenQuestBoard,
   onOpenLearningHub,
   onOpenShop,
+  onOpenBlacksmith,
   onPlayClick,
   onPlaySuccess,
   onPlayError,
@@ -80,6 +84,9 @@ export function InventoryEquipmentView({
   const [questSave, setQuestSave] = useState(() => loadQuestSaveState(character));
   const [shopSave, setShopSave] = useState(() => loadShopSaveState(character));
   const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
+  const [enhancementSave, setEnhancementSave] = useState(() =>
+    loadEnhancementSaveState(character),
+  );
 
   const totalCombinedXp = computeCombinedCharacterXp({
     worldXp: worldSave.xp,
@@ -156,6 +163,7 @@ export function InventoryEquipmentView({
     setQuestSave(freshQuest);
     setShopSave(loadShopSaveState(character));
     setCombatSave(freshCombat);
+    setEnhancementSave(loadEnhancementSaveState(character));
     setInventorySave(synced.nextInventory);
 
     if (synced.newlySyncedItemNames.length > 0) {
@@ -166,7 +174,12 @@ export function InventoryEquipmentView({
     }
   }, [character]);
 
-  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
+  const playerGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+  );
 
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === character.classId) ??
@@ -176,6 +189,7 @@ export function InventoryEquipmentView({
     character.classId,
     totalCombinedXp,
     inventorySave.equipped,
+    inventorySave.items,
   );
 
   const currentHp = Math.min(worldSave.hp, totals.maxHp);
@@ -189,9 +203,10 @@ export function InventoryEquipmentView({
   const selectedItemDef: GameItemDefinition | undefined = selectedItemId
     ? getItemDefinition(selectedItemId)
     : undefined;
-  const selectedItemQty = selectedItemDef
-    ? inventorySave.items.find((i) => i.itemId === selectedItemDef.id)?.quantity ?? 0
-    : 0;
+  const selectedItemEntry = selectedItemDef
+    ? inventorySave.items.find((i) => i.itemId === selectedItemDef.id)
+    : undefined;
+  const selectedItemQty = selectedItemEntry?.quantity ?? 0;
 
   const syncWorldVitals = (
     nextHpVal: number,
@@ -235,6 +250,7 @@ export function InventoryEquipmentView({
       character.classId,
       totalCombinedXp,
       res.nextInventory.equipped,
+      res.nextInventory.items,
     );
     syncWorldVitals(
       currentHp,
@@ -264,6 +280,7 @@ export function InventoryEquipmentView({
       character.classId,
       totalCombinedXp,
       res.nextInventory.equipped,
+      res.nextInventory.items,
     );
     syncWorldVitals(
       Math.min(currentHp, nextStats.totals.maxHp),
@@ -343,6 +360,20 @@ export function InventoryEquipmentView({
                 >
                   <Store className="w-4 h-4 text-[#FB923C] shrink-0" />
                   <span>Shop</span>
+                </button>
+              )}
+
+              {onOpenBlacksmith && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPlayClick();
+                    onOpenBlacksmith();
+                  }}
+                  className="pixel-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs sm:text-sm font-bold border-[#F97316] text-[#FED7AA] cursor-pointer"
+                >
+                  <Hammer className="w-4 h-4 text-[#F97316] shrink-0" />
+                  <span>ตีบวก</span>
                 </button>
               )}
 
@@ -586,6 +617,7 @@ export function InventoryEquipmentView({
                 quantity={selectedItemQty}
                 classId={character.classId}
                 equipped={inventorySave.equipped}
+                inventoryItems={inventorySave.items}
                 initialTargetSlot={targetSlotHint}
                 layoutMode="panel"
                 currentHp={currentHp}
@@ -595,6 +627,7 @@ export function InventoryEquipmentView({
                 onEquip={handleEquipItem}
                 onUnequip={handleUnequipSlot}
                 onUseConsumable={handleUseConsumable}
+                onOpenBlacksmith={onOpenBlacksmith}
                 onClose={() => {
                   onPlayClick();
                   setSelectedItemId(null);
@@ -603,6 +636,7 @@ export function InventoryEquipmentView({
             ) : (
               <EquipmentSlotsPanel
                 equipped={inventorySave.equipped}
+                inventoryItems={inventorySave.items}
                 onInspectItem={(item) => {
                   onPlayClick();
                   setSelectedItemId(item.id);

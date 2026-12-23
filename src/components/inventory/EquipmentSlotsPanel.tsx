@@ -1,5 +1,11 @@
 import {Eye, Plus, Shield, X} from 'lucide-react';
 import {
+  formatEnhancedItemName,
+  getEffectiveItemStatBonuses,
+  getEnhancementTierStyle,
+  getItemEnhancementLevel,
+} from '../../data/enhancementData';
+import {
   EQUIPMENT_SLOTS,
   getItemDefinition,
   RARITY_STYLES,
@@ -8,11 +14,13 @@ import type {
   EquipmentSlotId,
   EquippedGearMap,
   GameItemDefinition,
+  InventoryStackEntry,
 } from '../../types/rpg';
 import {ItemPixelSprite} from './ItemPixelSprite';
 
 interface EquipmentSlotsPanelProps {
   equipped: EquippedGearMap;
+  inventoryItems?: InventoryStackEntry[];
   onInspectItem: (item: GameItemDefinition) => void;
   onUnequipSlot: (slot: EquipmentSlotId) => void;
   onSelectEmptySlot?: (slot: EquipmentSlotId) => void;
@@ -20,6 +28,7 @@ interface EquipmentSlotsPanelProps {
 
 export function EquipmentSlotsPanel({
   equipped,
+  inventoryItems,
   onInspectItem,
   onUnequipSlot,
   onSelectEmptySlot,
@@ -46,13 +55,20 @@ export function EquipmentSlotsPanel({
           const itemId = equipped[slot.id];
           const item = getItemDefinition(itemId);
           const rarityStyle = item ? RARITY_STYLES[item.rarity] : null;
+          const enhLevel = item
+            ? getItemEnhancementLevel(inventoryItems, item.id)
+            : 0;
+          const tierStyle = getEnhancementTierStyle(enhLevel);
+          const effBonuses = item
+            ? getEffectiveItemStatBonuses(item, enhLevel)
+            : null;
 
           const statTexts: string[] = [];
-          if (item) {
-            if (item.statBonuses.hp > 0) statTexts.push(`+${item.statBonuses.hp} HP`);
-            if (item.statBonuses.mp > 0) statTexts.push(`+${item.statBonuses.mp} MP`);
-            if (item.statBonuses.atk > 0) statTexts.push(`+${item.statBonuses.atk} ATK`);
-            if (item.statBonuses.def > 0) statTexts.push(`+${item.statBonuses.def} DEF`);
+          if (effBonuses) {
+            if (effBonuses.hp > 0) statTexts.push(`+${effBonuses.hp} HP`);
+            if (effBonuses.mp > 0) statTexts.push(`+${effBonuses.mp} MP`);
+            if (effBonuses.atk > 0) statTexts.push(`+${effBonuses.atk} ATK`);
+            if (effBonuses.def > 0) statTexts.push(`+${effBonuses.def} DEF`);
           }
 
           return (
@@ -65,16 +81,30 @@ export function EquipmentSlotsPanel({
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className="w-11 h-11 [@media(orientation:landscape)_and_(max-height:560px)]:w-9 [@media(orientation:landscape)_and_(max-height:560px)]:h-9 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
+                  className="relative w-11 h-11 [@media(orientation:landscape)_and_(max-height:560px)]:w-9 [@media(orientation:landscape)_and_(max-height:560px)]:h-9 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
                   style={{
                     borderColor: rarityStyle ? rarityStyle.borderHex : '#334075',
                   }}
                 >
                   {item ? (
-                    <ItemPixelSprite
-                      iconType={item.iconType}
-                      className="w-7 h-7 sm:w-8 sm:h-8"
-                    />
+                    <>
+                      <ItemPixelSprite
+                        iconType={item.iconType}
+                        className="w-7 h-7 sm:w-8 sm:h-8"
+                      />
+                      {enhLevel > 0 && (
+                        <span
+                          className="absolute -top-1.5 -right-1.5 px-1 py-0.5 text-[8px] font-pixel border tabular-nums leading-none"
+                          style={{
+                            color: tierStyle.textHex,
+                            borderColor: tierStyle.borderHex,
+                            backgroundColor: tierStyle.bgHex,
+                          }}
+                        >
+                          +{enhLevel}
+                        </span>
+                      )}
+                    </>
                   ) : (
                     <span className="font-pixel text-[8px] text-[#5B6799]">
                       {slot.shortLabel}
@@ -103,7 +133,7 @@ export function EquipmentSlotsPanel({
                   {item ? (
                     <>
                       <div className="text-xs sm:text-sm font-bold text-white truncate">
-                        {item.nameThai}
+                        {formatEnhancedItemName(item.nameThai, enhLevel)}
                       </div>
                       <div className="text-[10px] sm:text-[11px] text-[#2EE59D] font-pixel tabular-nums truncate">
                         {statTexts.join(' · ')}

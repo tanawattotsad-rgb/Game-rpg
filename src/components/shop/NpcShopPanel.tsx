@@ -45,7 +45,7 @@ export function NpcShopPanel({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
         <div className="p-2.5 bg-[#141935] border border-[#2C3668] space-y-1">
           <div className="font-pixel text-[10px] text-[#F5B82E]">
-            คลังสินค้าเปิดขาย (7 หมวดหมู่)
+            คลังสินค้าเปิดขาย ({SHOP_CATEGORIES.length} หมวดหมู่)
           </div>
           <div className="text-[#C8D0F0] leading-relaxed">
             {SHOP_CATEGORIES.map((c) => c.labelThai).join(' · ')}

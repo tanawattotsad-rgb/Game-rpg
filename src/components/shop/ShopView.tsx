@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {
+  formatEnhancedItemName,
+  getEnhancementTierStyle,
+} from '../../data/enhancementData';
+import {
   formatAllowedClassesThai,
   getItemDefinition,
   isItemCompatibleWithClass,
@@ -45,6 +49,7 @@ import {
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
@@ -65,6 +70,7 @@ interface ShopViewProps {
   onBackToWorld: () => void;
   onOpenInventory: () => void;
   onOpenQuestBoard: () => void;
+  onOpenBlacksmith?: () => void;
   onPlayClick: () => void;
   onPlaySuccess?: () => void;
   onPlayError?: () => void;
@@ -90,6 +96,7 @@ export function ShopView({
   onBackToWorld,
   onOpenInventory,
   onOpenQuestBoard,
+  onOpenBlacksmith,
   onPlayClick,
   onPlaySuccess,
   onPlayError,
@@ -101,6 +108,9 @@ export function ShopView({
     loadShopSaveState(character),
   );
   const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
+  const [enhancementSave, setEnhancementSave] = useState(() =>
+    loadEnhancementSaveState(character),
+  );
   const [totalCombinedXp, setTotalCombinedXp] = useState<number>(() => {
     const worldSave = loadWorldSaveState(
       character,
@@ -175,6 +185,7 @@ export function ShopView({
     const freshQuest = loadQuestSaveState(character);
     const freshShop = loadShopSaveState(character);
     const freshCombat = loadCombatSaveState(character);
+    const freshEnhancement = loadEnhancementSaveState(character);
     const xpSum = computeCombinedCharacterXp({
       worldXp: freshWorld.xp,
       learningXp: freshLearn.earnedLearningXp,
@@ -193,6 +204,7 @@ export function ShopView({
     setQuestSave(freshQuest);
     setShopSave(freshShop);
     setCombatSave(freshCombat);
+    setEnhancementSave(freshEnhancement);
     setTotalCombinedXp(xpSum);
     setInventorySave(synced.nextInventory);
   }, [character]);
@@ -200,7 +212,12 @@ export function ShopView({
   const classInfo =
     CHARACTER_CLASSES.find((c) => c.id === character.classId) ??
     CHARACTER_CLASSES[0];
-  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
+  const playerGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+  );
   const equippedSet = new Set(
     Object.values(inventorySave.equipped).filter((id): id is string => Boolean(id)),
   );
@@ -303,6 +320,7 @@ export function ShopView({
       txId,
       totalCombinedXp,
       combatSave,
+      enhancementSave,
     );
 
     setShopSave(res.nextShopSave);
@@ -338,6 +356,7 @@ export function ShopView({
       txId,
       totalCombinedXp,
       combatSave,
+      enhancementSave,
     );
 
     setShopSave(res.nextShopSave);
@@ -415,6 +434,19 @@ export function ShopView({
                 <ScrollText className="w-4 h-4 text-[#A78BFA] shrink-0" />
                 <span>Quest Board</span>
               </button>
+
+              {onOpenBlacksmith && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPlayClick();
+                    onOpenBlacksmith();
+                  }}
+                  className="pixel-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs sm:text-sm font-bold border-[#F97316] text-[#FED7AA] cursor-pointer"
+                >
+                  <span>Blacksmith</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -882,7 +914,10 @@ export function ShopView({
 
                         <div className="space-y-0.5 min-w-0">
                           <div className="text-xs sm:text-sm font-bold text-white truncate">
-                            {def.nameThai}
+                            {formatEnhancedItemName(
+                              def.nameThai,
+                              entry.enhancementLevel ?? 0,
+                            )}
                           </div>
                           {isQuestItem ? (
                             <div className="font-pixel text-[9px] text-[#A78BFA]">
@@ -927,8 +962,29 @@ export function ShopView({
                         {activeSellDef.rarity} · {ITEM_CATEGORY_LABELS[activeSellDef.category]}
                       </div>
                       <h2 className="text-base sm:text-lg font-bold text-white truncate">
-                        {activeSellDef.nameThai}
+                        {formatEnhancedItemName(
+                          activeSellDef.nameThai,
+                          selectedSellPair?.entry.enhancementLevel ?? 0,
+                        )}
                       </h2>
+                      {(selectedSellPair?.entry.enhancementLevel ?? 0) > 0 && (
+                        <div
+                          className="inline-block px-1.5 py-0.5 border font-pixel text-[9px]"
+                          style={{
+                            color: getEnhancementTierStyle(
+                              selectedSellPair?.entry.enhancementLevel ?? 0,
+                            ).textHex,
+                            borderColor: getEnhancementTierStyle(
+                              selectedSellPair?.entry.enhancementLevel ?? 0,
+                            ).borderHex,
+                            backgroundColor: getEnhancementTierStyle(
+                              selectedSellPair?.entry.enhancementLevel ?? 0,
+                            ).bgHex,
+                          }}
+                        >
+                          อุปกรณ์ตีบวก +{selectedSellPair?.entry.enhancementLevel}
+                        </div>
+                      )}
                       <div className="font-pixel text-[10px] text-[#9AA6D6] tabular-nums">
                         มีในกระเป๋า {activeSellOwnedQty} ชิ้น
                       </div>

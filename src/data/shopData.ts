@@ -13,6 +13,7 @@ export const SHOP_CATEGORIES: Array<{
   {id: 'accessory', labelThai: 'เครื่องประดับ', labelEnglish: 'ACCESSORY'},
   {id: 'hp_potion', labelThai: 'ยาฟื้นฟู HP', labelEnglish: 'HP POTION'},
   {id: 'mp_potion', labelThai: 'ยาฟื้นฟู MP', labelEnglish: 'MP POTION'},
+  {id: 'material', labelThai: 'วัตถุดิบตีบวก', labelEnglish: 'MATERIAL'},
 ];
 
 /**
@@ -187,6 +188,22 @@ export const SHOP_LISTINGS: ShopListingDefinition[] = [
     buyPrice: 55,
     sellPrice: 24,
     maxStock: 10,
+  },
+
+  // === 8. ENHANCEMENT MATERIALS (2 items) ===
+  {
+    itemId: 'mat-forge-stone',
+    category: 'material',
+    buyPrice: 45,
+    sellPrice: 18,
+    maxStock: 50,
+  },
+  {
+    itemId: 'mat-star-crystal',
+    category: 'material',
+    buyPrice: 120,
+    sellPrice: 50,
+    maxStock: 30,
   },
 ];
 

@@ -32,9 +32,17 @@ export function GameSystemsSection({
   const currentQuestion = SAMPLE_MINI_QUESTIONS[questionIdx];
   const isAlreadySolved = profile.solvedQuestionIds.includes(currentQuestion.id);
 
-  const activeTier = LEVEL_PROGRESSION_TIERS[simLevelIdx];
-  const maxTierXp = LEVEL_PROGRESSION_TIERS[LEVEL_PROGRESSION_TIERS.length - 1].requiredXp;
-  const barPercent = Math.min(100, Math.round(((activeTier.requiredXp + 80) / (maxTierXp + 100)) * 100));
+  const MILESTONE_LEVELS = [1, 5, 10, 20, 30, 40, 50];
+  const milestoneTiers = LEVEL_PROGRESSION_TIERS.filter((t) =>
+    MILESTONE_LEVELS.includes(t.level),
+  );
+  const safeTierIdx = Math.min(simLevelIdx, Math.max(0, milestoneTiers.length - 1));
+  const activeTier = milestoneTiers[safeTierIdx] ?? LEVEL_PROGRESSION_TIERS[0];
+  const maxTierXp = milestoneTiers[milestoneTiers.length - 1]?.requiredXp ?? 24500;
+  const barPercent =
+    activeTier.level >= 50
+      ? 100
+      : Math.max(8, Math.min(100, Math.round((activeTier.requiredXp / maxTierXp) * 100)));
 
   const handleCycleClass = () => {
     const idx = CHARACTER_CLASSES.findIndex((c) => c.id === profile.selectedClass);
@@ -288,10 +296,10 @@ export function GameSystemsSection({
                   </span>
                 </div>
 
-                {/* Segmented Level Selector */}
-                <div className="grid grid-cols-5 gap-1.5 mb-4">
-                  {LEVEL_PROGRESSION_TIERS.map((tier, idx) => {
-                    const isCurrent = idx === simLevelIdx;
+                {/* Segmented Milestone Level Selector (LV.1 - LV.50) */}
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 mb-4">
+                  {milestoneTiers.map((tier, idx) => {
+                    const isCurrent = idx === safeTierIdx;
                     return (
                       <button
                         key={tier.level}
@@ -334,9 +342,9 @@ export function GameSystemsSection({
             </div>
 
             <div className="pt-2 border-t border-[#262E59] flex items-center justify-between text-xs text-[#9AA6D6]">
-              <span>ตัวอย่าง XP ในหน้าแรกของคุณ</span>
+              <span>LV.1 → LV.50 · สูตร Current LV × 20 EXP</span>
               <span className="font-pixel text-[#2EE59D] tabular-nums">
-                {profile.previewXp} / 100 XP (LV.2)
+                {profile.previewXp} XP (Preview)
               </span>
             </div>
           </article>

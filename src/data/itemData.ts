@@ -11,6 +11,7 @@ import type {
   ItemRarity,
   ItemStatBonuses,
 } from '../types/rpg';
+import {getEffectiveItemStatBonuses} from './enhancementData';
 
 export const EQUIPMENT_SLOTS: Array<{
   id: EquipmentSlotId;
@@ -544,6 +545,31 @@ export const ITEM_CATALOG: GameItemDefinition[] = [
     stackable: false,
     statBonuses: {hp: 40, mp: 30, atk: 16, def: 14},
   },
+  // === PHASE 4.9 ENHANCEMENT MATERIALS ===
+  {
+    id: 'mat-forge-stone',
+    nameThai: 'ศิลาตีบวก',
+    nameEnglish: 'Forge Stone',
+    iconType: 'forge_stone',
+    category: 'material',
+    itemLevel: 1,
+    descriptionThai: 'หินแร่หลอมเหล็กร้อนสำหรับช่างตีเหล็ก ใช้ตีบวกอุปกรณ์ทุกระดับ (+0 ถึง +10)',
+    rarity: 'Uncommon',
+    stackable: true,
+    statBonuses: ZERO_BONUSES,
+  },
+  {
+    id: 'mat-star-crystal',
+    nameThai: 'ผลึกดาราเสริมพลัง',
+    nameEnglish: 'Starlight Crystal',
+    iconType: 'star_crystal',
+    category: 'material',
+    itemLevel: 5,
+    descriptionThai: 'ผลึกแสงดาวหายากสำหรับเสถียรภาพการตีบวกขั้นสูง (+5 ขึ้นไปจนถึง +10)',
+    rarity: 'Rare',
+    stackable: true,
+    statBonuses: ZERO_BONUSES,
+  },
 ];
 
 export const ITEM_BY_ID = new Map<string, GameItemDefinition>(
@@ -863,18 +889,24 @@ export function filterAndSortInventoryEntries(
           RARITY_STYLES[b.def.rarity].rank - RARITY_STYLES[a.def.rarity].rank ||
           compareNameAsc()
         );
-      case 'atk_desc':
+      case 'atk_desc': {
+        const bAtk = getEffectiveItemStatBonuses(b.def, b.entry.enhancementLevel ?? 0).atk;
+        const aAtk = getEffectiveItemStatBonuses(a.def, a.entry.enhancementLevel ?? 0).atk;
         return (
-          b.def.statBonuses.atk - a.def.statBonuses.atk ||
+          bAtk - aAtk ||
           RARITY_STYLES[b.def.rarity].rank - RARITY_STYLES[a.def.rarity].rank ||
           compareNameAsc()
         );
-      case 'def_desc':
+      }
+      case 'def_desc': {
+        const bDef = getEffectiveItemStatBonuses(b.def, b.entry.enhancementLevel ?? 0).def;
+        const aDef = getEffectiveItemStatBonuses(a.def, a.entry.enhancementLevel ?? 0).def;
         return (
-          b.def.statBonuses.def - a.def.statBonuses.def ||
+          bDef - aDef ||
           RARITY_STYLES[b.def.rarity].rank - RARITY_STYLES[a.def.rarity].rank ||
           compareNameAsc()
         );
+      }
     }
   });
 }

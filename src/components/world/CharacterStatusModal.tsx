@@ -1,6 +1,10 @@
 import {Backpack, Heart, Shield, Sparkles, Sword, X, Zap} from 'lucide-react';
 import {useEffect} from 'react';
 import {
+  formatEnhancedItemName,
+  getItemEnhancementLevel,
+} from '../../data/enhancementData';
+import {
   EQUIPMENT_SLOTS,
   getItemDefinition,
   RARITY_STYLES,
@@ -9,6 +13,7 @@ import type {
   CharacterClassInfo,
   ComputedEquipmentTotals,
   EquippedGearMap,
+  InventoryStackEntry,
 } from '../../types/rpg';
 import type {CharacterProgressionSummary} from '../../utils/characterProgression';
 import {ItemPixelSprite} from '../inventory/ItemPixelSprite';
@@ -20,6 +25,7 @@ interface CharacterStatusModalProps {
   progression: CharacterProgressionSummary;
   computedTotals?: ComputedEquipmentTotals;
   equippedGear?: EquippedGearMap;
+  inventoryItems?: InventoryStackEntry[];
   currentHp: number;
   currentMp: number;
   statusFeedback: string;
@@ -36,6 +42,7 @@ export function CharacterStatusModal({
   progression,
   computedTotals,
   equippedGear,
+  inventoryItems,
   currentHp,
   currentMp,
   statusFeedback,
@@ -283,6 +290,9 @@ export function CharacterStatusModal({
                     const itemId = equippedGear[slot.id];
                     const item = itemId ? getItemDefinition(itemId) : undefined;
                     const rarityStyle = item ? RARITY_STYLES[item.rarity] : null;
+                    const enhLvl = item
+                      ? getItemEnhancementLevel(inventoryItems, item.id)
+                      : 0;
                     return (
                       <div
                         key={slot.id}
@@ -301,7 +311,9 @@ export function CharacterStatusModal({
                             {slot.labelEnglish} · {slot.labelThai}
                           </div>
                           <div className="text-xs font-semibold text-white truncate">
-                            {item ? item.nameThai : 'ยังไม่ได้สวมใส่'}
+                            {item
+                              ? formatEnhancedItemName(item.nameThai, enhLvl)
+                              : 'ยังไม่ได้สวมใส่'}
                           </div>
                         </div>
                       </div>

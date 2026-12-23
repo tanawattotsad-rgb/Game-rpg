@@ -1,16 +1,14 @@
 import {
   AlertTriangle,
   ArrowLeft,
-  Backpack,
   Coins,
-  Flame,
+  Crosshair,
   Footprints,
-  Heart,
   RefreshCw,
   ScrollText,
   Shield,
   Sparkles,
-  Swords,
+  X,
   Zap,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -31,18 +29,31 @@ import type {
   BattleStatus,
   CombatSaveData,
   CombatSkillDefinition,
-  EnemyAiPhase,
-  EnemyAttackPattern,
+  Direction,
   InventorySaveData,
   MonsterId,
+  MovementVector,
   SavedCharacterRecord,
   WorldSaveData,
 } from '../../types/rpg';
-import {computeEffectiveCharacterStats} from '../../utils/characterProgression';
+import {
+  createEncounterEnemies,
+  findClosestLivingEnemy,
+  findEnemiesInRadius,
+  moveHeroInArena,
+  rollMonsterStatusEffect,
+  stepMonsterAi,
+  type ArenaEnemyEntity,
+} from '../../utils/actionCombat';
+import {
+  computeCharacterProgression,
+  computeEffectiveCharacterStats,
+} from '../../utils/characterProgression';
 import {
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
@@ -56,7 +67,21 @@ import {
 } from '../../utils/storage';
 import {ItemPixelSprite} from '../inventory/ItemPixelSprite';
 import {PixelCoinIcon} from '../quest/QuestIconSprite';
+import {
+  LevelUpRewardModal,
+  type LevelUpEventData,
+} from '../quest/RewardCelebrationModal';
 import {TopDownPlayerSprite} from '../world/PixelWorldSprites';
+import {PlayerStatusPanel, SmoothVitalBar} from '../world/PlayerStatusPanel';
+import {VirtualControls} from '../world/VirtualControls';
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  CombatVfxLayer,
+  PixelSkillIcon,
+  type ActiveProjectile,
+  type ActiveVfxEffect,
+} from './CombatVfxLayer';
 import {MonsterPixelSprite} from './MonsterPixelSprite';
 
 interface BattleArenaViewProps {
@@ -75,9 +100,10 @@ interface BattleArenaViewProps {
 
 interface FloatingPopup {
   id: string;
-  target: 'hero' | 'monster';
+  x: number;
+  y: number;
   text: string;
-  tone: 'damage' | 'crit' | 'heal' | 'mp' | 'guard';
+  tone: 'damage' | 'crit' | 'heal' | 'mp' | 'guard' | 'status' | 'miss';
   offsetX: number;
 }
 
@@ -87,6 +113,9 @@ interface BattleSummaryState {
   goldEarned: number;
   droppedItemId: string | null;
   droppedItemNameThai: string | null;
+  bonusMaterialId?: string | null;
+  bonusMaterialNameThai?: string | null;
+  bonusMaterialQty?: number;
   leveledUp: boolean;
   newLevel: number;
   newlyReadyQuestCount: number;
@@ -97,12 +126,50 @@ function createFreshBattleId(monsterId: MonsterId): string {
   return `battle-${monsterId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function getZoneBackdropClass(monsterId: MonsterId): string {
+  switch (monsterId) {
+    case 'slime':
+      return 'from-[#102821] via-[#1B4935] to-[#235F38]';
+    case 'goblin':
+      return 'from-[#1A2816] via-[#274020] to-[#315126]';
+    case 'wolf':
+      return 'from-[#0E1E36] via-[#1A3352] to-[#1D3E36]';
+    case 'skeleton':
+      return 'from-[#191532] via-[#2A234E] to-[#2E2D45]';
+    case 'forest_guardian':
+      return 'from-[#132419] via-[#1F3A26] to-[#3B2E1A]';
+    default:
+      return 'from-[#111936] via-[#172546] to-[#1D4029]';
+  }
+}
+
 const DIFFICULTY_BADGE: Record<string, {border: string; text: string; bg: string}> = {
   Easy: {border: '#2EE59D', text: '#A7F3D0', bg: '#0F2B23'},
   Normal: {border: '#38BDF8', text: '#BAE6FD', bg: '#0E243D'},
   Hard: {border: '#A78BFA', text: '#DDD6FE', bg: '#231942'},
   Boss: {border: '#F5B82E', text: '#FDE68A', bg: '#2B200B'},
 };
+
+function computeKeyboardVector(pressedKeys: Set<string>): MovementVector {
+  let dx = 0;
+  let dy = 0;
+  if (pressedKeys.has('ArrowLeft') || pressedKeys.has('a') || pressedKeys.has('A')) dx -= 1;
+  if (pressedKeys.has('ArrowRight') || pressedKeys.has('d') || pressedKeys.has('D')) dx += 1;
+  if (pressedKeys.has('ArrowUp') || pressedKeys.has('w') || pressedKeys.has('W')) dy -= 1;
+  if (pressedKeys.has('ArrowDown') || pressedKeys.has('s') || pressedKeys.has('S')) dy += 1;
+  return {dx, dy};
+}
+
+function getFacingFromVec(dx: number, dy: number, fallback: Direction): Direction {
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx < -0.05) return 'left';
+    if (dx > 0.05) return 'right';
+  } else {
+    if (dy < -0.05) return 'up';
+    if (dy > 0.05) return 'down';
+  }
+  return fallback;
+}
 
 export function BattleArenaView({
   character,
@@ -121,11 +188,17 @@ export function BattleArenaView({
     () => getMonsterById(monsterId) ?? MONSTERS[0],
     [monsterId],
   );
-  const classInfo =
-    CHARACTER_CLASSES.find((c) => c.id === character.classId) ?? CHARACTER_CLASSES[0];
   const classSkills = useMemo(
     () => getSkillsForClass(character.classId),
     [character.classId],
+  );
+  const basicAttackSkill = useMemo(
+    () => classSkills.find((s) => s.isBasicAttack) ?? classSkills[0],
+    [classSkills],
+  );
+  const activeSkills = useMemo(
+    () => classSkills.filter((s) => s.id !== basicAttackSkill.id),
+    [basicAttackSkill.id, classSkills],
   );
 
   // Saved RPG State Integration (zero duplicate EXP / Gold / Inventory / HP / MP)
@@ -133,6 +206,7 @@ export function BattleArenaView({
   const [quizSave] = useState(() => loadQuizSaveState(character));
   const [questSave] = useState(() => loadQuestSaveState(character));
   const [shopSave] = useState(() => loadShopSaveState(character));
+  const [enhancementSave] = useState(() => loadEnhancementSaveState(character));
   const [combatSave, setCombatSave] = useState<CombatSaveData>(() =>
     loadCombatSaveState(character),
   );
@@ -172,18 +246,17 @@ export function BattleArenaView({
         character.classId,
         currentCombinedXp,
         inventorySave.equipped,
+        inventorySave.items,
       ),
-    [character.classId, currentCombinedXp, inventorySave.equipped],
+    [character.classId, currentCombinedXp, inventorySave.equipped, inventorySave.items],
   );
 
   const maxHeroHp = effectiveStats.totals.maxHp;
   const maxHeroMp = effectiveStats.totals.maxMp;
-  const playerGold = computePlayerGold(questSave, shopSave, combatSave);
+  const playerGold = computePlayerGold(questSave, shopSave, combatSave, enhancementSave);
 
-  // Live Battle Instance State
-  const [battleId, setBattleId] = useState<string>(() =>
-    createFreshBattleId(monster.id),
-  );
+  // Live Action RPG State
+  const [battleId, setBattleId] = useState<string>(() => createFreshBattleId(monster.id));
   const [battleStatus, setBattleStatus] = useState<BattleStatus>('fighting');
   const [heroHp, setHeroHp] = useState<number>(() =>
     Math.max(1, Math.min(maxHeroHp, worldSave.hp)),
@@ -191,258 +264,269 @@ export function BattleArenaView({
   const [heroMp, setHeroMp] = useState<number>(() =>
     Math.max(0, Math.min(maxHeroMp, worldSave.mp)),
   );
-  const [monsterHp, setMonsterHp] = useState<number>(monster.maxHp);
+  const [heroPos, setHeroPos] = useState<{x: number; y: number; direction: Direction}>({
+    x: 3.1,
+    y: 4.5,
+    direction: 'right',
+  });
+  const [walkFrame, setWalkFrame] = useState<0 | 1>(0);
+  const [heroMoving, setHeroMoving] = useState(false);
+  const [heroAnim, setHeroAnim] = useState<'idle' | 'attack' | 'hit'>('idle');
+  const [touchVec, setTouchVec] = useState<MovementVector>({dx: 0, dy: 0});
+  const [enemies, setEnemies] = useState<ArenaEnemyEntity[]>(() =>
+    createEncounterEnemies(monster, performance.now()),
+  );
+  const [selectedTargetId, setSelectedTargetId] = useState<string>(
+    () => `enemy-main-${monster.id}`,
+  );
+  const [projectiles, setProjectiles] = useState<ActiveProjectile[]>([]);
+  const [vfxEffects, setVfxEffects] = useState<ActiveVfxEffect[]>([]);
+  const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const [nowMs, setNowMs] = useState<number>(() => performance.now());
-  const [cooldownReadyBySkillId, setCooldownReadyBySkillId] = useState<
-    Record<string, number>
-  >({});
+  const [cooldownReadyBySkillId, setCooldownReadyBySkillId] = useState<Record<string, number>>({});
   const [defenseBuffUntil, setDefenseBuffUntil] = useState<number>(0);
   const [defenseBuffPercent, setDefenseBuffPercent] = useState<number>(0);
-
-  // Enemy AI State
-  const [enemyPhase, setEnemyPhase] = useState<EnemyAiPhase>('idle');
-  const [currentPattern, setCurrentPattern] = useState<EnemyAttackPattern>(
-    monster.attackPatterns[0],
+  const [logOpen, setLogOpen] = useState(false);
+  const [summary, setSummary] = useState<BattleSummaryState | null>(null);
+  const [levelUpModalData, setLevelUpModalData] = useState<LevelUpEventData | null>(
+    null,
   );
-  const [enemyPhaseStartMs, setEnemyPhaseStartMs] = useState<number>(() =>
-    performance.now(),
-  );
-  const [enemyPhaseEndMs, setEnemyPhaseEndMs] = useState<number>(
-    () => performance.now() + 1250,
-  );
-
-  // Visual Feedback State (compositor animations + popups + log + result modal)
-  const [heroAnim, setHeroAnim] = useState<'idle' | 'attack' | 'hit'>('idle');
-  const [monsterAnim, setMonsterAnim] = useState<'idle' | 'attack' | 'hit'>('idle');
-  const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const [battleLog, setBattleLog] = useState<BattleLogEntry[]>(() => [
     {
       id: `log-start-${Date.now()}`,
       actor: 'system',
-      messageThai: `พบ ${monster.nameThai} (${monster.nameEnglish}) · LV.${monster.recommendedLevel} เปิดฉากต่อสู้!`,
+      messageThai: `พบ ${monster.nameThai} (${monster.nameEnglish}) · LV.${monster.recommendedLevel} — เดินหลบและกดโจมตี/สกิลได้ทันที!`,
       timestampMs: 0,
     },
   ]);
-  const [summary, setSummary] = useState<BattleSummaryState | null>(null);
 
-  // Mutable Refs for race-free real-time tick & anti-duplicate settlement
+  // Mutable Refs for race-free 60fps simulation & anti-duplicate settlement
   const battleStatusRef = useRef<BattleStatus>('fighting');
   const battleIdRef = useRef<string>(battleId);
   const battleStartTimeRef = useRef<number>(performance.now());
   const settledBattleIdsRef = useRef<Set<string>>(new Set());
   const heroHpRef = useRef<number>(heroHp);
   const heroMpRef = useRef<number>(heroMp);
-  const monsterHpRef = useRef<number>(monsterHp);
+  const heroPosRef = useRef<{x: number; y: number; direction: Direction}>(heroPos);
+  const enemiesRef = useRef<ArenaEnemyEntity[]>(enemies);
+  const selectedTargetIdRef = useRef<string>(selectedTargetId);
+  const projectilesRef = useRef<ActiveProjectile[]>([]);
+  const vfxRef = useRef<ActiveVfxEffect[]>([]);
   const cooldownRef = useRef<Record<string, number>>({});
   const defenseBuffUntilRef = useRef<number>(0);
   const defenseBuffPctRef = useRef<number>(0);
-  const enemyPhaseRef = useRef<EnemyAiPhase>('idle');
-  const enemyPatternIndexRef = useRef<number>(0);
-  const enemyPatternRef = useRef<EnemyAttackPattern>(monster.attackPatterns[0]);
-  const enemyPhaseEndMsRef = useRef<number>(enemyPhaseEndMs);
+  const combatSaveRef = useRef<CombatSaveData>(combatSave);
+  const inventorySaveRef = useRef<InventorySaveData>(inventorySave);
+  const worldSaveRef = useRef<WorldSaveData>(worldSave);
+  const effectiveStatsRef = useRef(effectiveStats);
+  const touchVecRef = useRef<MovementVector>({dx: 0, dy: 0});
+  const pressedKeysRef = useRef<Set<string>>(new Set());
+  const popupSeqRef = useRef<number>(0);
+  const vfxSeqRef = useRef<number>(0);
+  const projSeqRef = useRef<number>(0);
+  const logSeqRef = useRef<number>(0);
   const pendingTimeoutsRef = useRef<number[]>([]);
-  const isMountedRef = useRef<boolean>(true);
+  const lastWalkToggleRef = useRef<number>(0);
+  const lastStatePushRef = useRef<number>(0);
 
-  const combatSaveRef = useRef(combatSave);
-  const inventorySaveRef = useRef(inventorySave);
-  const worldSaveRef = useRef(worldSave);
+  effectiveStatsRef.current = effectiveStats;
   combatSaveRef.current = combatSave;
   inventorySaveRef.current = inventorySave;
   worldSaveRef.current = worldSave;
 
   const clearPendingTimeouts = useCallback(() => {
-    for (const tid of pendingTimeoutsRef.current) {
-      window.clearTimeout(tid);
+    for (const id of pendingTimeoutsRef.current) {
+      window.clearTimeout(id);
     }
     pendingTimeoutsRef.current = [];
   }, []);
 
-  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
-    const tid = window.setTimeout(() => {
-      pendingTimeoutsRef.current = pendingTimeoutsRef.current.filter((id) => id !== tid);
-      if (isMountedRef.current) {
-        fn();
-      }
-    }, ms);
-    pendingTimeoutsRef.current.push(tid);
-  }, []);
-
   useEffect(() => {
-    isMountedRef.current = true;
     return () => {
-      isMountedRef.current = false;
       clearPendingTimeouts();
     };
   }, [clearPendingTimeouts]);
 
-  const appendLog = useCallback(
-    (actor: BattleLogEntry['actor'], messageThai: string) => {
-      const elapsed = Math.max(0, Math.round(performance.now() - battleStartTimeRef.current));
-      setBattleLog((prev) => [
-        {
-          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          actor,
-          messageThai,
-          timestampMs: elapsed,
-        },
-        ...prev.slice(0, 39),
-      ]);
-    },
-    [],
-  );
+  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimeoutsRef.current = pendingTimeoutsRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    pendingTimeoutsRef.current.push(id);
+  }, []);
+
+  const appendLog = useCallback((actor: BattleLogEntry['actor'], messageThai: string) => {
+    const entry: BattleLogEntry = {
+      id: `log-${++logSeqRef.current}-${Date.now()}`,
+      actor,
+      messageThai,
+      timestampMs: Math.max(0, Math.round(performance.now() - battleStartTimeRef.current)),
+    };
+    setBattleLog((prev) => [entry, ...prev].slice(0, 32));
+  }, []);
 
   const spawnPopup = useCallback(
     (
-      target: FloatingPopup['target'],
+      x: number,
+      y: number,
       text: string,
       tone: FloatingPopup['tone'],
-      delayMs = 0,
     ) => {
-      const run = () => {
-        const id = `pop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const offsetX = Math.round((Math.random() - 0.5) * 28);
-        setPopups((prev) => [...prev.slice(-8), {id, target, text, tone, offsetX}]);
-        scheduleTimeout(() => {
-          setPopups((prev) => prev.filter((p) => p.id !== id));
-        }, 820);
-      };
-      if (delayMs > 0) {
-        scheduleTimeout(run, delayMs);
-      } else {
-        run();
-      }
+      const id = `pop-${++popupSeqRef.current}`;
+      const offsetX = (Math.random() - 0.5) * 28;
+      setPopups((prev) => [...prev.slice(-14), {id, x, y, text, tone, offsetX}]);
+      scheduleTimeout(() => {
+        setPopups((prev) => prev.filter((p) => p.id !== id));
+      }, 820);
     },
     [scheduleTimeout],
   );
 
-  // Initialize / Reset arena whenever monsterId changes or user clicks Rematch
-  const initBattleInstance = useCallback(
-    (targetMonsterId: MonsterId, overrideHp?: number, overrideMp?: number) => {
-      clearPendingTimeouts();
-      const targetMonster = getMonsterById(targetMonsterId) ?? MONSTERS[0];
-      const freshBattleId = createFreshBattleId(targetMonster.id);
-      const startNow = performance.now();
+  const spawnVfx = useCallback(
+    (
+      type: ActiveVfxEffect['type'],
+      x: number,
+      y: number,
+      durationMs: number,
+      options?: {angleDeg?: number; radiusUnits?: number},
+    ) => {
+      const now = performance.now();
+      const fx: ActiveVfxEffect = {
+        id: `vfx-${++vfxSeqRef.current}`,
+        type,
+        x,
+        y,
+        angleDeg: options?.angleDeg,
+        radiusUnits: options?.radiusUnits,
+        createdAtMs: now,
+        durationMs,
+      };
+      vfxRef.current = [...vfxRef.current.slice(-16), fx];
+      setVfxEffects(vfxRef.current);
+    },
+    [],
+  );
 
-      const freshWorld = loadWorldSaveState(
-        character,
-        INITIAL_WORLD_POSITION,
-        canOccupyPosition,
-      );
-      const freshCombat = loadCombatSaveState(character);
-      const totalXpNow = computeCombinedCharacterXp({
-        worldXp: freshWorld.xp,
+  const triggerHeroAnim = useCallback(
+    (state: 'attack' | 'hit', durationMs = 230) => {
+      setHeroAnim(state);
+      scheduleTimeout(() => {
+        setHeroAnim((prev) => (prev === state ? 'idle' : prev));
+      }, durationMs);
+    },
+    [scheduleTimeout],
+  );
+
+  // Sync monster switch via prop
+  useEffect(() => {
+    clearPendingTimeouts();
+    const now = performance.now();
+    const freshId = createFreshBattleId(monster.id);
+    const spawned = createEncounterEnemies(monster, now);
+    const mainId = spawned[0].id;
+    const loadedWorld = loadWorldSaveState(
+      character,
+      INITIAL_WORLD_POSITION,
+      canOccupyPosition,
+    );
+    const eff = computeEffectiveCharacterStats(
+      character.classId,
+      computeCombinedCharacterXp({
+        worldXp: loadedWorld.xp,
         learningXp: learningProgress.earnedLearningXp,
         quizXp: quizSave.totalQuizXpEarned,
         questXp: questSave.totalQuestXpEarned,
-        combatXp: freshCombat.totalCombatXpEarned,
-      });
-      const freshInv = syncQuestRewardsToInventory(
-        character,
-        loadInventorySaveState(character, totalXpNow),
-        questSave,
-        totalXpNow,
-      ).nextInventory;
-      const freshEff = computeEffectiveCharacterStats(
-        character.classId,
-        totalXpNow,
-        freshInv.equipped,
-      );
+        combatXp: combatSaveRef.current.totalCombatXpEarned,
+      }),
+      inventorySaveRef.current.equipped,
+      inventorySaveRef.current.items,
+    );
+    const startHp = Math.max(1, Math.min(eff.totals.maxHp, loadedWorld.hp));
+    const startMp = Math.max(0, Math.min(eff.totals.maxMp, loadedWorld.mp));
 
-      const startHp = Math.max(
-        1,
-        Math.min(freshEff.totals.maxHp, overrideHp ?? freshWorld.hp),
-      );
-      const startMp = Math.max(
-        0,
-        Math.min(freshEff.totals.maxMp, overrideMp ?? freshWorld.mp),
-      );
+    battleIdRef.current = freshId;
+    battleStatusRef.current = 'fighting';
+    battleStartTimeRef.current = now;
+    heroHpRef.current = startHp;
+    heroMpRef.current = startMp;
+    heroPosRef.current = {x: 3.1, y: 4.5, direction: 'right'};
+    enemiesRef.current = spawned;
+    selectedTargetIdRef.current = mainId;
+    projectilesRef.current = [];
+    vfxRef.current = [];
+    cooldownRef.current = {};
+    defenseBuffUntilRef.current = 0;
+    defenseBuffPctRef.current = 0;
+    worldSaveRef.current = loadedWorld;
+    touchVecRef.current = {dx: 0, dy: 0};
 
-      setCombatSave(freshCombat);
-      setWorldSave(freshWorld);
-      setInventorySave(freshInv);
-      combatSaveRef.current = freshCombat;
-      worldSaveRef.current = freshWorld;
-      inventorySaveRef.current = freshInv;
+    setBattleId(freshId);
+    setBattleStatus('fighting');
+    setWorldSave(loadedWorld);
+    setHeroHp(startHp);
+    setHeroMp(startMp);
+    setHeroPos(heroPosRef.current);
+    setHeroMoving(false);
+    setHeroAnim('idle');
+    setEnemies(spawned);
+    setSelectedTargetId(mainId);
+    setProjectiles([]);
+    setVfxEffects([]);
+    setPopups([]);
+    setCooldownReadyBySkillId({});
+    setDefenseBuffUntil(0);
+    setDefenseBuffPercent(0);
+    setSummary(null);
+    setLevelUpModalData(null);
+    setBattleLog([
+      {
+        id: `log-start-${Date.now()}`,
+        actor: 'system',
+        messageThai: `พบ ${monster.nameThai} (${monster.nameEnglish}) · LV.${monster.recommendedLevel} เปิดฉากต่อสู้!`,
+        timestampMs: 0,
+      },
+    ]);
+  }, [
+    character,
+    clearPendingTimeouts,
+    learningProgress.earnedLearningXp,
+    monster,
+    questSave.totalQuestXpEarned,
+    quizSave.totalQuizXpEarned,
+  ]);
 
-      battleIdRef.current = freshBattleId;
-      battleStatusRef.current = 'fighting';
-      battleStartTimeRef.current = startNow;
-      heroHpRef.current = startHp;
-      heroMpRef.current = startMp;
-      monsterHpRef.current = targetMonster.maxHp;
-      cooldownRef.current = {};
-      defenseBuffUntilRef.current = 0;
-      defenseBuffPctRef.current = 0;
-      enemyPhaseRef.current = 'idle';
-      enemyPatternIndexRef.current = 0;
-      enemyPatternRef.current = targetMonster.attackPatterns[0];
-      enemyPhaseEndMsRef.current = startNow + 1250;
-
-      setBattleId(freshBattleId);
-      setBattleStatus('fighting');
-      setHeroHp(startHp);
-      setHeroMp(startMp);
-      setMonsterHp(targetMonster.maxHp);
-      setNowMs(startNow);
-      setCooldownReadyBySkillId({});
-      setDefenseBuffUntil(0);
-      setDefenseBuffPercent(0);
-      setEnemyPhase('idle');
-      setCurrentPattern(targetMonster.attackPatterns[0]);
-      setEnemyPhaseStartMs(startNow);
-      setEnemyPhaseEndMs(startNow + 1250);
-      setHeroAnim('idle');
-      setMonsterAnim('idle');
-      setPopups([]);
-      setSummary(null);
-      setBattleLog([
-        {
-          id: `log-start-${Date.now()}`,
-          actor: 'system',
-          messageThai: `พบ ${targetMonster.nameThai} (${targetMonster.nameEnglish}) · LV.${targetMonster.recommendedLevel} เปิดฉากต่อสู้!`,
-          timestampMs: 0,
-        },
-      ]);
-    },
-    [
-      character,
-      clearPendingTimeouts,
-      learningProgress.earnedLearningXp,
-      questSave,
-      quizSave.totalQuizXpEarned,
-    ],
-  );
-
-  // Sync when monsterId prop changes
-  const prevMonsterIdRef = useRef<MonsterId>(monster.id);
-  useEffect(() => {
-    if (prevMonsterIdRef.current !== monster.id) {
-      prevMonsterIdRef.current = monster.id;
-      initBattleInstance(monster.id);
-    }
-  }, [monster.id, initBattleInstance]);
-
-  // Settle battle outcome strictly once per battleId
+  // Finalize battle strictly ONCE per battleId (anti-duplicate reward protection)
   const finishBattle = useCallback(
-    (
-      outcome: 'victory' | 'defeat' | 'escaped',
-      finalHeroHp: number,
-      finalHeroMp: number,
-    ) => {
+    (outcome: 'victory' | 'defeat' | 'escaped', finalHeroHp: number, finalHeroMp: number) => {
       const currentBId = battleIdRef.current;
-      if (settledBattleIdsRef.current.has(currentBId)) {
+      if (
+        battleStatusRef.current !== 'fighting' ||
+        settledBattleIdsRef.current.has(currentBId)
+      ) {
         return;
       }
+
       settledBattleIdsRef.current.add(currentBId);
       battleStatusRef.current = outcome;
       setBattleStatus(outcome);
       clearPendingTimeouts();
+      projectilesRef.current = [];
+      setProjectiles([]);
+
+      // Mark remaining minions dead when main boss falls
+      if (outcome === 'victory') {
+        enemiesRef.current = enemiesRef.current.map((e) => ({
+          ...e,
+          hp: 0,
+          phase: 'dead',
+        }));
+        setEnemies(enemiesRef.current);
+      }
 
       const durationMs = Math.max(
         0,
         Math.round(performance.now() - battleStartTimeRef.current),
       );
-
       const prevEvalReadyCount = evaluateAllQuests(
         questSave,
         learningProgress,
@@ -450,6 +534,18 @@ export function BattleArenaView({
         worldSaveRef.current,
         combatSaveRef.current,
       ).filter((e) => e.status === 'completed').length;
+
+      const prevCombinedXp = computeCombinedCharacterXp({
+        worldXp: worldSaveRef.current.xp,
+        learningXp: learningProgress.earnedLearningXp,
+        quizXp: quizSave.totalQuizXpEarned,
+        questXp: questSave.totalQuestXpEarned,
+        combatXp: combatSaveRef.current.totalCombatXpEarned,
+      });
+      const prevLevel = computeCharacterProgression(
+        character.classId,
+        prevCombinedXp,
+      ).level;
 
       const settled = recordBattleOutcomeAndSave({
         character,
@@ -494,15 +590,35 @@ export function BattleArenaView({
             settled.droppedItemNameThai ? `, ดรอป "${settled.droppedItemNameThai}"` : ''
           })`,
         );
+        if (settled.leveledUp) {
+          const nextCombinedXp = computeCombinedCharacterXp({
+            worldXp: settled.nextWorldSave.xp,
+            learningXp: learningProgress.earnedLearningXp,
+            quizXp: quizSave.totalQuizXpEarned,
+            questXp: questSave.totalQuestXpEarned,
+            combatXp: settled.nextCombatSave.totalCombatXpEarned,
+          });
+          const nextProg = computeCharacterProgression(
+            character.classId,
+            nextCombinedXp,
+          );
+          setLevelUpModalData({
+            classId: character.classId,
+            previousLevel: prevLevel,
+            newLevel: nextProg.level,
+            rankTitle: nextProg.rankTitle,
+            isMaxLevel: nextProg.isMaxTier,
+          });
+        }
       } else if (outcome === 'defeat') {
         onPlayDefeatSound();
         appendLog(
           'system',
-          `พ่ายแพ้ในการต่อสู้... ฟื้นฟู HP ปลอดภัย (${settled.nextWorldSave.hp} HP) เตรียมกลับหมู่บ้าน (ไม่ได้รับรางวัล)`,
+          `พ่ายแพ้... ฟื้นฟู HP ปลอดภัย (${settled.nextWorldSave.hp} HP) (ไม่ได้รับรางวัล)`,
         );
       } else {
         onPlayClick();
-        appendLog('system', 'ถอนตัวออกจากการต่อสู้สำเร็จ (ไม่ได้รับ EXP / Gold / ไอเทม)');
+        appendLog('system', 'ถอนตัวออกจากการต่อสู้สำเร็จ (ไม่ได้รับรางวัล)');
       }
 
       setSummary({
@@ -511,6 +627,9 @@ export function BattleArenaView({
         goldEarned: settled.goldEarned,
         droppedItemId: settled.droppedItemId,
         droppedItemNameThai: settled.droppedItemNameThai,
+        bonusMaterialId: settled.bonusMaterialId,
+        bonusMaterialNameThai: settled.bonusMaterialNameThai,
+        bonusMaterialQty: settled.bonusMaterialQty,
         leveledUp: settled.leveledUp,
         newLevel: settled.newLevel,
         newlyReadyQuestCount: Math.max(0, nextEvalReadyCount - prevEvalReadyCount),
@@ -532,12 +651,308 @@ export function BattleArenaView({
     ],
   );
 
-  // Real-Time Combat Loop (Cooldowns, Buffs, Enemy AI Telegraph & Retaliation)
-  useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      const now = performance.now();
-      setNowMs(now);
+  // Apply computed damage + status effect to one enemy entity
+  const applyDamageToEnemy = useCallback(
+    (enemyId: string, skill: CombatSkillDefinition, now: number) => {
+      if (battleStatusRef.current !== 'fighting') return;
+      const idx = enemiesRef.current.findIndex((e) => e.id === enemyId);
+      if (idx === -1) return;
+      const target = enemiesRef.current[idx];
+      if (target.hp <= 0 || target.phase === 'dead') return;
 
+      const dmgRes = calculateHeroAttackDamage({
+        attackerAtk: effectiveStatsRef.current.totals.atk,
+        defenderDef: target.def,
+        skill,
+      });
+
+      const nextHp = Math.max(0, target.hp - dmgRes.totalDamage);
+      const rolledStatus = nextHp > 0 ? rollMonsterStatusEffect(skill.statusEffect) : null;
+
+      const updated: ArenaEnemyEntity = {
+        ...target,
+        hp: nextHp,
+        phase: nextHp <= 0 ? 'dead' : target.phase,
+        hitFlashUntilMs: now + 180,
+        aggroed: true,
+        statusType: rolledStatus ? rolledStatus.type : target.statusType,
+        statusUntilMs: rolledStatus ? now + rolledStatus.durationMs : target.statusUntilMs,
+        statusSpeedMultiplier: rolledStatus
+          ? rolledStatus.speedMultiplier
+          : target.statusSpeedMultiplier,
+      };
+
+      const nextList = [...enemiesRef.current];
+      nextList[idx] = updated;
+      enemiesRef.current = nextList;
+      setEnemies(nextList);
+
+      spawnPopup(
+        updated.x,
+        updated.y - 0.85,
+        dmgRes.isCritical ? `CRIT ${dmgRes.totalDamage}!` : `${dmgRes.totalDamage}`,
+        dmgRes.isCritical ? 'crit' : 'damage',
+      );
+      if (rolledStatus) {
+        spawnPopup(
+          updated.x,
+          updated.y - 1.35,
+          rolledStatus.type === 'freeze' ? 'FREEZE!' : 'SLOW!',
+          'status',
+        );
+      }
+
+      if (skill.vfxType === 'fireball') {
+        spawnVfx('explosion', updated.x, updated.y, 420);
+      } else if (skill.vfxType === 'ice_shard') {
+        spawnVfx('frost_burst', updated.x, updated.y, 400);
+      }
+
+      appendLog(
+        'hero',
+        `${skill.nameEnglish} โดน ${updated.nameThai} ${dmgRes.totalDamage}${
+          dmgRes.isCritical ? ' (CRIT!)' : ''
+        }${rolledStatus ? ` [${rolledStatus.type.toUpperCase()}]` : ''} (เหลือ ${nextHp}/${updated.maxHp})`,
+      );
+
+      // Switch target ring automatically if current target dies
+      if (nextHp <= 0) {
+        if (updated.isMain) {
+          finishBattle('victory', heroHpRef.current, heroMpRef.current);
+          return;
+        }
+        const fallback = findClosestLivingEnemy(
+          enemiesRef.current,
+          heroPosRef.current.x,
+          heroPosRef.current.y,
+        );
+        if (fallback) {
+          selectedTargetIdRef.current = fallback.id;
+          setSelectedTargetId(fallback.id);
+        }
+      }
+    },
+    [appendLog, finishBattle, spawnPopup, spawnVfx],
+  );
+
+  // Get active locked target (auto-falls back to nearest living enemy)
+  const getLockedTarget = useCallback((): ArenaEnemyEntity | null => {
+    const chosen = enemiesRef.current.find(
+      (e) => e.id === selectedTargetIdRef.current && e.hp > 0 && e.phase !== 'dead',
+    );
+    if (chosen) return chosen;
+    const closest = findClosestLivingEnemy(
+      enemiesRef.current,
+      heroPosRef.current.x,
+      heroPosRef.current.y,
+    );
+    if (closest) {
+      selectedTargetIdRef.current = closest.id;
+      setSelectedTargetId(closest.id);
+    }
+    return closest;
+  }, []);
+
+  const handleCycleTarget = useCallback(() => {
+    const living = enemiesRef.current.filter((e) => e.hp > 0 && e.phase !== 'dead');
+    if (living.length === 0) return;
+    const curIdx = living.findIndex((e) => e.id === selectedTargetIdRef.current);
+    const next = living[(curIdx + 1) % living.length];
+    selectedTargetIdRef.current = next.id;
+    setSelectedTargetId(next.id);
+    onPlayClick();
+  }, [onPlayClick]);
+
+  // Execute Normal Attack or Class Skill (simultaneous with movement!)
+  const handleUseSkill = useCallback(
+    (skill: CombatSkillDefinition) => {
+      if (battleStatusRef.current !== 'fighting' || heroHpRef.current <= 0) return;
+      const now = performance.now();
+      const readyAt = cooldownRef.current[skill.id] ?? 0;
+      if (now < readyAt) return;
+      if (heroMpRef.current < skill.mpCost) {
+        onPlayHitSound();
+        spawnPopup(heroPosRef.current.x, heroPosRef.current.y - 1.0, 'LOW MP', 'mp');
+        return;
+      }
+
+      // Deduct MP & arm cooldown immediately
+      const nextMp = Math.max(0, heroMpRef.current - skill.mpCost);
+      heroMpRef.current = nextMp;
+      setHeroMp(nextMp);
+
+      const nextReady = now + skill.cooldownMs;
+      cooldownRef.current = {...cooldownRef.current, [skill.id]: nextReady};
+      setCooldownReadyBySkillId({...cooldownRef.current});
+
+      const hero = heroPosRef.current;
+      const stats = effectiveStatsRef.current.totals;
+      const target = getLockedTarget();
+
+      // Turn hero to face target (or forward facing if Heal)
+      let aimX = hero.direction === 'left' ? -1 : 1;
+      let aimY = 0;
+      if (target && skill.delivery !== 'heal') {
+        const dx = target.x - hero.x;
+        const dy = target.y - hero.y;
+        const len = Math.max(0.001, Math.hypot(dx, dy));
+        aimX = dx / len;
+        aimY = dy / len;
+        const faceDir = getFacingFromVec(aimX, aimY, hero.direction);
+        heroPosRef.current = {...hero, direction: faceDir};
+        setHeroPos(heroPosRef.current);
+      }
+
+      triggerHeroAnim('attack', 220);
+      onPlayAttackSound();
+
+      // Healing component (Healer Heal / Holy Light / Holy Strike / Holy Nova)
+      const healAmt = calculateSkillHealAmount(skill, stats.atk);
+      if (healAmt > 0) {
+        const nextHp = Math.min(stats.maxHp, heroHpRef.current + healAmt);
+        const gained = nextHp - heroHpRef.current;
+        heroHpRef.current = nextHp;
+        setHeroHp(nextHp);
+        spawnPopup(
+          hero.x,
+          hero.y - 1.05,
+          gained > 0 ? `+${gained} HP` : 'FULL HP',
+          'heal',
+        );
+        if (skill.delivery === 'heal' || skill.vfxType === 'holy_nova') {
+          spawnVfx('heal', hero.x, hero.y, 680);
+        }
+        if (skill.delivery === 'heal') {
+          appendLog('hero', `ใช้ ${skill.nameEnglish} ฟื้นฟู +${gained} HP`);
+          return;
+        }
+      }
+
+      // Defensive Stance buff (Warrior)
+      if (skill.defenseBuffPercent && skill.defenseBuffDurationMs) {
+        defenseBuffUntilRef.current = now + skill.defenseBuffDurationMs;
+        defenseBuffPctRef.current = skill.defenseBuffPercent;
+        setDefenseBuffUntil(defenseBuffUntilRef.current);
+        setDefenseBuffPercent(skill.defenseBuffPercent);
+        spawnPopup(hero.x, hero.y - 1.25, `GUARD -${skill.defenseBuffPercent}%`, 'guard');
+        spawnVfx('shield', hero.x, hero.y, 500, {radiusUnits: skill.aoeRadius ?? 3.6});
+      }
+
+      const angleDeg = (Math.atan2(aimY, aimX) * 180) / Math.PI;
+      const delivery = skill.delivery ?? 'melee';
+
+      if (delivery === 'aoe_self') {
+        const radius = skill.aoeRadius ?? 4.2;
+        spawnVfx(
+          skill.vfxType === 'holy_nova'
+            ? 'holy_nova'
+            : skill.vfxType === 'shield'
+              ? 'shield'
+              : 'whirlwind',
+          hero.x,
+          hero.y,
+          480,
+          {radiusUnits: radius},
+        );
+        const hits = findEnemiesInRadius(enemiesRef.current, hero.x, hero.y, radius);
+        if (hits.length === 0) {
+          spawnPopup(hero.x + aimX * 1.4, hero.y - 0.6, 'OUT OF RANGE', 'miss');
+          return;
+        }
+        for (const enemy of hits) {
+          applyDamageToEnemy(enemy.id, skill, now);
+        }
+        return;
+      }
+
+      if (delivery === 'melee') {
+        const reach = skill.range ?? 4.2;
+        spawnVfx(skill.vfxType === 'power_slash' ? 'power_slash' : 'slash', hero.x + aimX * 1.4, hero.y + aimY * 1.1, 260, {
+          angleDeg,
+        });
+        const inReach = findEnemiesInRadius(enemiesRef.current, hero.x, hero.y, reach);
+        if (inReach.length === 0) {
+          spawnPopup(hero.x + aimX * 1.5, hero.y - 0.6, 'TOO FAR', 'miss');
+          return;
+        }
+        const hitTarget =
+          target && inReach.some((e) => e.id === target.id) ? target : inReach[0];
+        applyDamageToEnemy(hitTarget.id, skill, now);
+        return;
+      }
+
+      if (delivery === 'lightning') {
+        if (!target) return;
+        spawnVfx(skill.vfxType === 'holy_light' ? 'holy_light' : 'lightning', target.x, target.y, 380);
+        applyDamageToEnemy(target.id, skill, now);
+        if (skill.aoeRadius) {
+          const splash = findEnemiesInRadius(enemiesRef.current, target.x, target.y, skill.aoeRadius).filter(
+            (e) => e.id !== target.id,
+          );
+          for (const s of splash) {
+            applyDamageToEnemy(s.id, skill, now);
+          }
+        }
+        return;
+      }
+
+      // Projectile & Piercing Line delivery (Fireball, Ice Shard, Quick Shot, Multi Shot, Piercing Arrow)
+      const isPierce = delivery === 'line_pierce';
+      const speed = isPierce ? 17.5 : skill.vfxType === 'fireball' ? 11.5 : 14.5;
+      const baseAngle = Math.atan2(aimY, aimX);
+      const angles =
+        skill.vfxType === 'multi_arrow'
+          ? [baseAngle - 0.16, baseAngle, baseAngle + 0.16]
+          : [baseAngle];
+
+      const newProjs: ActiveProjectile[] = angles.map((ang, idx) => ({
+        id: `proj-${++projSeqRef.current}-${idx}`,
+        vfxType:
+          skill.vfxType === 'fireball' ||
+          skill.vfxType === 'ice_shard' ||
+          skill.vfxType === 'piercing_arrow' ||
+          skill.vfxType === 'multi_arrow' ||
+          skill.vfxType === 'holy_light'
+            ? skill.vfxType
+            : 'arrow',
+        x: hero.x + Math.cos(ang) * 0.75,
+        y: hero.y + Math.sin(ang) * 0.55,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        targetEnemyId: target?.id ?? null,
+        pierce: isPierce,
+        hitEnemyIds: new Set<string>(),
+        remainingLifeMs: 1400,
+        maxLifeMs: 1400,
+        damageMultiplier: skill.powerMultiplier,
+        skillId: skill.id,
+        aoeRadius: skill.aoeRadius,
+      }));
+      projectilesRef.current = [...projectilesRef.current, ...newProjs];
+      setProjectiles(projectilesRef.current);
+    },
+    [
+      appendLog,
+      applyDamageToEnemy,
+      getLockedTarget,
+      onPlayAttackSound,
+      onPlayHitSound,
+      spawnPopup,
+      spawnVfx,
+      triggerHeroAnim,
+    ],
+  );
+
+  // Real-time 60 FPS Delta-Time Simulation Loop (Hero Move, Projectiles, VFX Cleanup, Monster AI)
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const tick = (now: number) => {
+      const dtSec = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+
+      // Clear expired buffs
       if (defenseBuffUntilRef.current > 0 && now >= defenseBuffUntilRef.current) {
         defenseBuffUntilRef.current = 0;
         defenseBuffPctRef.current = 0;
@@ -545,939 +960,891 @@ export function BattleArenaView({
         setDefenseBuffPercent(0);
       }
 
-      // Strictly block ALL enemy AI execution once battle ends OR monster/hero reaches 0 HP
-      if (
-        battleStatusRef.current !== 'fighting' ||
-        monsterHpRef.current <= 0 ||
-        heroHpRef.current <= 0
-      ) {
-        return;
+      // Auto-expire finished VFX effects so nothing ever sticks
+      if (vfxRef.current.length > 0) {
+        const aliveFx = vfxRef.current.filter((fx) => now - fx.createdAtMs < fx.durationMs);
+        if (aliveFx.length !== vfxRef.current.length) {
+          vfxRef.current = aliveFx;
+          setVfxEffects(aliveFx);
+        }
       }
 
-      if (now < enemyPhaseEndMsRef.current) {
-        return;
-      }
+      if (battleStatusRef.current === 'fighting' && heroHpRef.current > 0) {
+        // 1. Hero simultaneous movement
+        const keyVec = computeKeyboardVector(pressedKeysRef.current);
+        const dx = touchVecRef.current.dx !== 0 ? touchVecRef.current.dx : keyVec.dx;
+        const dy = touchVecRef.current.dy !== 0 ? touchVecRef.current.dy : keyVec.dy;
+        const moveRes = moveHeroInArena(heroPosRef.current.x, heroPosRef.current.y, dx, dy, dtSec);
 
-      if (enemyPhaseRef.current === 'idle' || enemyPhaseRef.current === 'recovering') {
-        const patterns = monster.attackPatterns;
-        const chosen = patterns[enemyPatternIndexRef.current % patterns.length];
-        enemyPatternIndexRef.current += 1;
-        enemyPatternRef.current = chosen;
-        enemyPhaseRef.current = 'telegraph';
-        const endAt = now + chosen.windupMs;
-        enemyPhaseEndMsRef.current = endAt;
+        if (moveRes.moved) {
+          const dir = getFacingFromVec(dx, dy, heroPosRef.current.direction);
+          heroPosRef.current = {x: moveRes.x, y: moveRes.y, direction: dir};
+          if (now - lastWalkToggleRef.current >= 140) {
+            lastWalkToggleRef.current = now;
+            setWalkFrame((prev) => (prev === 0 ? 1 : 0));
+          }
+        }
+        setHeroMoving(moveRes.moved);
 
-        setCurrentPattern(chosen);
-        setEnemyPhase('telegraph');
-        setEnemyPhaseStartMs(now);
-        setEnemyPhaseEndMs(endAt);
-        appendLog(
-          'monster',
-          `${monster.nameThai} กำลังเตรียมใช้ "${chosen.nameThai}" (${(chosen.windupMs / 1000).toFixed(1)}s)!`,
-        );
-        return;
-      }
+        // 2. Step projectiles & collision detection
+        if (projectilesRef.current.length > 0) {
+          const kept: ActiveProjectile[] = [];
+          for (const p of projectilesRef.current) {
+            const nx = p.x + p.vx * dtSec;
+            const ny = p.y + p.vy * dtSec;
+            const lifeLeft = p.remainingLifeMs - dtSec * 1000;
+            if (
+              lifeLeft <= 0 ||
+              nx < -0.5 ||
+              nx > ARENA_WIDTH + 0.5 ||
+              ny < -0.5 ||
+              ny > ARENA_HEIGHT + 0.5
+            ) {
+              continue;
+            }
 
-      // Telegraph completed -> execute enemy strike ONLY if still alive & fighting
-      if (
-        enemyPhaseRef.current === 'telegraph' &&
-        battleStatusRef.current === 'fighting' &&
-        monsterHpRef.current > 0 &&
-        heroHpRef.current > 0
-      ) {
-        const activePattern = enemyPatternRef.current;
-        const activeDefenseBuff =
-          defenseBuffUntilRef.current > now ? defenseBuffPctRef.current : 0;
+            const skillDef = classSkills.find((s) => s.id === p.skillId) ?? basicAttackSkill;
+            let consumed = false;
 
-        const dmgResult = calculateEnemyAttackDamage({
-          monsterAtk: monster.atk,
-          monsterCritBonus: activePattern.critChanceBonus,
-          powerMultiplier: activePattern.powerMultiplier,
-          heroDef: effectiveStats.totals.def,
-          defenseBuffPercent: activeDefenseBuff,
-        });
+            for (const enemy of enemiesRef.current) {
+              if (enemy.hp <= 0 || enemy.phase === 'dead' || p.hitEnemyIds.has(enemy.id)) {
+                continue;
+              }
+              const hitRadius = enemy.isMain && monster.id === 'forest_guardian' ? 1.35 : 1.05;
+              if (Math.hypot(nx - enemy.x, ny - enemy.y) <= hitRadius) {
+                p.hitEnemyIds.add(enemy.id);
+                // Multi-shot arrows deal 1 hit per projectile so keep single-hit override
+                const hitSkill =
+                  skillDef.vfxType === 'multi_arrow'
+                    ? {...skillDef, hitCount: 1}
+                    : skillDef;
+                applyDamageToEnemy(enemy.id, hitSkill, now);
 
-        const nextHeroHp = Math.max(0, heroHpRef.current - dmgResult.totalDamage);
-        heroHpRef.current = nextHeroHp;
-        setHeroHp(nextHeroHp);
+                // Fireball splash explosion
+                if (skillDef.vfxType === 'fireball' && p.aoeRadius) {
+                  const splash = findEnemiesInRadius(enemiesRef.current, nx, ny, p.aoeRadius).filter(
+                    (s) => s.id !== enemy.id,
+                  );
+                  for (const s of splash) {
+                    applyDamageToEnemy(s.id, {...skillDef, powerMultiplier: skillDef.powerMultiplier * 0.55}, now);
+                  }
+                }
 
-        onPlayHitSound();
-        setMonsterAnim('attack');
-        setHeroAnim('hit');
-        scheduleTimeout(() => {
-          setMonsterAnim('idle');
-          setHeroAnim('idle');
-        }, 230);
+                if (!p.pierce) {
+                  consumed = true;
+                  break;
+                }
+              }
+            }
 
-        spawnPopup(
-          'hero',
-          dmgResult.isCritical
-            ? `CRIT! -${dmgResult.totalDamage}`
-            : `-${dmgResult.totalDamage}`,
-          dmgResult.isCritical ? 'crit' : 'damage',
-        );
-
-        appendLog(
-          'monster',
-          `${monster.nameThai} ใช้ "${activePattern.nameThai}" สร้างความเสียหาย ${dmgResult.totalDamage}${
-            activeDefenseBuff > 0 ? ` (ลดด้วยโล่ -${activeDefenseBuff}%)` : ''
-          }${dmgResult.isCritical ? ' · CRITICAL!' : ''}`,
-        );
-
-        if (nextHeroHp <= 0) {
-          finishBattle('defeat', 0, heroMpRef.current);
-          return;
+            if (!consumed) {
+              kept.push({...p, x: nx, y: ny, remainingLifeMs: lifeLeft});
+            }
+          }
+          projectilesRef.current = kept;
         }
 
-        // Transition to recovery phase
-        enemyPhaseRef.current = 'recovering';
-        const recEnd = now + activePattern.recoveryMs;
-        enemyPhaseEndMsRef.current = recEnd;
-        setEnemyPhase('recovering');
-        setEnemyPhaseStartMs(now);
-        setEnemyPhaseEndMs(recEnd);
-      }
-    }, 50);
+        // 3. Step Monster AI
+        const nextEnemies: ArenaEnemyEntity[] = [];
+        let heroHitTaken = false;
+        for (const en of enemiesRef.current) {
+          const ai = stepMonsterAi({
+            enemy: en,
+            heroX: heroPosRef.current.x,
+            heroY: heroPosRef.current.y,
+            dtSec,
+            nowMs: now,
+            attackPatterns: monster.attackPatterns,
+          });
+          nextEnemies.push(ai.enemy);
 
-    return () => window.clearInterval(intervalId);
+          if (ai.missedOutOfRange) {
+            spawnPopup(ai.enemy.x, ai.enemy.y - 0.9, 'MISS!', 'miss');
+          }
+
+          if (ai.shouldStrikeHero && battleStatusRef.current === 'fighting' && heroHpRef.current > 0) {
+            const activeBuff = defenseBuffUntilRef.current > now ? defenseBuffPctRef.current : 0;
+            const dmg = calculateEnemyAttackDamage({
+              monsterAtk: ai.enemy.atk,
+              monsterCritBonus: ai.enemy.activePattern.critChanceBonus,
+              powerMultiplier: ai.enemy.activePattern.powerMultiplier,
+              heroDef: effectiveStatsRef.current.totals.def,
+              defenseBuffPercent: activeBuff,
+            });
+            const nextHp = Math.max(0, heroHpRef.current - dmg.totalDamage);
+            heroHpRef.current = nextHp;
+            setHeroHp(nextHp);
+            heroHitTaken = true;
+            spawnPopup(
+              heroPosRef.current.x,
+              heroPosRef.current.y - 1.0,
+              dmg.isCritical ? `CRIT -${dmg.totalDamage}` : `-${dmg.totalDamage}`,
+              dmg.isCritical ? 'crit' : 'damage',
+            );
+            appendLog(
+              'monster',
+              `${ai.enemy.nameThai} โจมตีสร้างความเสียหาย ${dmg.totalDamage} (เหลือ ${nextHp}/${effectiveStatsRef.current.totals.maxHp} HP)`,
+            );
+            if (nextHp <= 0) {
+              enemiesRef.current = nextEnemies;
+              setEnemies(nextEnemies);
+              onPlayHitSound();
+              finishBattle('defeat', 0, heroMpRef.current);
+              rafId = window.requestAnimationFrame(tick);
+              return;
+            }
+          }
+        }
+        enemiesRef.current = nextEnemies;
+
+        if (heroHitTaken) {
+          onPlayHitSound();
+          triggerHeroAnim('hit', 220);
+        }
+
+        // Push React state at ~30 FPS for crisp visuals without choking low-end Android
+        if (now - lastStatePushRef.current >= 32) {
+          lastStatePushRef.current = now;
+          setHeroPos({...heroPosRef.current});
+          setEnemies(enemiesRef.current);
+          setProjectiles([...projectilesRef.current]);
+          setNowMs(now);
+        }
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
   }, [
     appendLog,
-    effectiveStats.totals.def,
+    applyDamageToEnemy,
+    basicAttackSkill,
+    classSkills,
     finishBattle,
-    monster.atk,
     monster.attackPatterns,
-    monster.nameThai,
+    monster.id,
     onPlayHitSound,
-    scheduleTimeout,
     spawnPopup,
+    triggerHeroAnim,
   ]);
 
-  // Execute Player Class Skill
-  const handleUseSkill = useCallback(
-    (skill: CombatSkillDefinition) => {
-      if (
-        battleStatusRef.current !== 'fighting' ||
-        monsterHpRef.current <= 0 ||
-        heroHpRef.current <= 0
-      ) {
+  // Keyboard bindings (WASD / Arrows + Space/J Attack + 1/2/3 Skills + Tab Target + Escape)
+  useEffect(() => {
+    const moveKeys = new Set([
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'w',
+      'W',
+      'a',
+      'A',
+      's',
+      'S',
+      'd',
+      'D',
+    ]);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (moveKeys.has(e.key)) {
+        e.preventDefault();
+        pressedKeysRef.current.add(e.key);
         return;
       }
-
-      const now = performance.now();
-      const readyAt = cooldownRef.current[skill.id] ?? 0;
-      if (now < readyAt) {
-        return;
-      }
-
-      if (heroMpRef.current < skill.mpCost) {
-        onPlayHitSound();
-        appendLog(
-          'system',
-          `MP ไม่พอสำหรับ "${skill.nameEnglish}" (ต้องการ ${skill.mpCost} MP)`,
-        );
-        return;
-      }
-
-      // Deduct MP & Set Cooldown
-      const nextMp = Math.max(0, heroMpRef.current - skill.mpCost);
-      heroMpRef.current = nextMp;
-      setHeroMp(nextMp);
-
-      const nextReadyAt = now + skill.cooldownMs;
-      cooldownRef.current = {...cooldownRef.current, [skill.id]: nextReadyAt};
-      setCooldownReadyBySkillId({...cooldownRef.current});
-
-      onPlayAttackSound();
-
-      // Defensive Stance Buff (Warrior)
-      if (skill.defenseBuffPercent && skill.defenseBuffDurationMs) {
-        const buffEnd = now + skill.defenseBuffDurationMs;
-        defenseBuffUntilRef.current = buffEnd;
-        defenseBuffPctRef.current = skill.defenseBuffPercent;
-        setDefenseBuffUntil(buffEnd);
-        setDefenseBuffPercent(skill.defenseBuffPercent);
-        spawnPopup('hero', `GUARD +${skill.defenseBuffPercent}%`, 'guard');
-      }
-
-      // Self Heal Component (Healer Heal / Holy Strike / Holy Light)
-      let healedAmount = 0;
-      if (skill.healHpAmount || skill.healHpScalingAtk) {
-        const rawHeal = calculateSkillHealAmount(skill, effectiveStats.totals.atk);
-        const nextHp = Math.min(maxHeroHp, heroHpRef.current + rawHeal);
-        healedAmount = Math.max(0, nextHp - heroHpRef.current);
-        heroHpRef.current = nextHp;
-        setHeroHp(nextHp);
-        spawnPopup(
-          'hero',
-          healedAmount > 0 ? `+${healedAmount} HP` : `+${rawHeal} HP (MAX)`,
-          'heal',
-        );
-      }
-
-      // Offensive Damage Component
-      if (skill.hitCount > 0 && skill.powerMultiplier > 0) {
-        const dmgResult = calculateHeroAttackDamage({
-          attackerAtk: effectiveStats.totals.atk,
-          defenderDef: monster.def,
-          skill,
-        });
-
-        setHeroAnim('attack');
-        setMonsterAnim('hit');
-        scheduleTimeout(() => {
-          setHeroAnim('idle');
-          setMonsterAnim('idle');
-        }, 230);
-
-        dmgResult.perHitDamages.forEach((hitDmg, idx) => {
-          spawnPopup(
-            'monster',
-            dmgResult.isCritical && idx === 0 ? `CRIT! -${hitDmg}` : `-${hitDmg}`,
-            dmgResult.isCritical ? 'crit' : 'damage',
-            idx * 95,
-          );
-        });
-
-        const nextMonsterHp = Math.max(0, monsterHpRef.current - dmgResult.totalDamage);
-        monsterHpRef.current = nextMonsterHp;
-        setMonsterHp(nextMonsterHp);
-
-        appendLog(
-          'hero',
-          `${character.callsign} ใช้ ${skill.nameEnglish} ทำดาเมจรวม ${dmgResult.totalDamage}${
-            skill.hitCount > 1 ? ` (${skill.hitCount} ฮิต)` : ''
-          }${dmgResult.isCritical ? ' · CRITICAL!' : ''}${
-            healedAmount > 0 ? ` · ฟื้นฟู +${healedAmount} HP` : ''
-          }`,
-        );
-
-        if (nextMonsterHp <= 0) {
-          finishBattle('victory', heroHpRef.current, heroMpRef.current);
-        }
-      } else {
-        appendLog(
-          'hero',
-          `${character.callsign} ใช้ ${skill.nameEnglish} ฟื้นฟู +${healedAmount} HP`,
-        );
-      }
-    },
-    [
-      appendLog,
-      character.callsign,
-      effectiveStats.totals.atk,
-      finishBattle,
-      maxHeroHp,
-      monster.def,
-      onPlayAttackSound,
-      onPlayHitSound,
-      scheduleTimeout,
-      spawnPopup,
-    ],
-  );
-
-  // Use Real Inventory HP / MP Potion During Battle
-  const handleUseBattlePotion = useCallback(
-    (itemId: string) => {
       if (battleStatusRef.current !== 'fighting') return;
 
-      const res = useConsumableItemAndSave(
-        character,
-        inventorySaveRef.current,
-        itemId,
-        heroHpRef.current,
-        heroMpRef.current,
-        maxHeroHp,
-        maxHeroMp,
-        currentCombinedXp,
-      );
-
-      if (!res.ok) {
-        onPlayHitSound();
-        appendLog('system', res.message);
-        return;
+      if (e.key === ' ' || e.key === 'j' || e.key === 'J') {
+        e.preventDefault();
+        handleUseSkill(basicAttackSkill);
+      } else if (e.key === '1' && activeSkills[0]) {
+        e.preventDefault();
+        handleUseSkill(activeSkills[0]);
+      } else if (e.key === '2' && activeSkills[1]) {
+        e.preventDefault();
+        handleUseSkill(activeSkills[1]);
+      } else if (e.key === '3' && activeSkills[2]) {
+        e.preventDefault();
+        handleUseSkill(activeSkills[2]);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        handleCycleTarget();
       }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      pressedKeysRef.current.delete(e.key);
+    };
+    const handleBlur = () => {
+      pressedKeysRef.current.clear();
+      touchVecRef.current = {dx: 0, dy: 0};
+      setTouchVec({dx: 0, dy: 0});
+    };
 
-      onPlayClick();
-      const hpGain = res.nextHp - heroHpRef.current;
-      const mpGain = res.nextMp - heroMpRef.current;
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [activeSkills, basicAttackSkill, handleCycleTarget, handleUseSkill]);
 
-      inventorySaveRef.current = res.nextInventory;
-      setInventorySave(res.nextInventory);
-      heroHpRef.current = res.nextHp;
-      heroMpRef.current = res.nextMp;
-      setHeroHp(res.nextHp);
-      setHeroMp(res.nextMp);
-
-      const updatedWorld = saveWorldSaveState({
-        ...worldSaveRef.current,
-        hp: res.nextHp,
-        mp: res.nextMp,
-        maxHp: maxHeroHp,
-        maxMp: maxHeroMp,
-        saveMode: 'auto',
-      });
-      worldSaveRef.current = updatedWorld;
-      setWorldSave(updatedWorld);
-
-      if (hpGain > 0) {
-        spawnPopup('hero', `+${hpGain} HP`, 'heal');
-      } else if (mpGain > 0) {
-        spawnPopup('hero', `+${mpGain} MP`, 'mp');
-      }
-      appendLog('hero', res.message);
-    },
-    [
-      appendLog,
+  const handleUseBattlePotion = (itemId: string) => {
+    if (battleStatusRef.current !== 'fighting') return;
+    const res = useConsumableItemAndSave(
       character,
-      currentCombinedXp,
+      inventorySaveRef.current,
+      itemId,
+      heroHpRef.current,
+      heroMpRef.current,
       maxHeroHp,
       maxHeroMp,
-      onPlayClick,
-      onPlayHitSound,
-      spawnPopup,
-    ],
-  );
+      currentCombinedXp,
+    );
+    if (!res.ok) {
+      onPlayHitSound();
+      appendLog('system', res.message);
+      return;
+    }
 
-  const handleEscapeBattle = useCallback(() => {
+    onPlayClick();
+    const hpRestored = Math.max(0, res.nextHp - heroHpRef.current);
+    const mpRestored = Math.max(0, res.nextMp - heroMpRef.current);
+    inventorySaveRef.current = res.nextInventory;
+    setInventorySave(res.nextInventory);
+    heroHpRef.current = res.nextHp;
+    heroMpRef.current = res.nextMp;
+    setHeroHp(res.nextHp);
+    setHeroMp(res.nextMp);
+
+    const updatedWorld = saveWorldSaveState({
+      ...worldSaveRef.current,
+      hp: res.nextHp,
+      mp: res.nextMp,
+      savedAt: new Date().toISOString(),
+    });
+    worldSaveRef.current = updatedWorld;
+    setWorldSave(updatedWorld);
+
+    if (hpRestored > 0) {
+      spawnPopup(heroPosRef.current.x, heroPosRef.current.y - 1.1, `+${hpRestored} HP`, 'heal');
+      spawnVfx('heal', heroPosRef.current.x, heroPosRef.current.y, 650);
+    } else if (mpRestored > 0) {
+      spawnPopup(heroPosRef.current.x, heroPosRef.current.y - 1.1, `+${mpRestored} MP`, 'mp');
+    }
+    appendLog('hero', res.message);
+  };
+
+  const handleEscapeBattle = () => {
     if (battleStatusRef.current !== 'fighting') return;
     finishBattle('escaped', heroHpRef.current, heroMpRef.current);
-  }, [finishBattle]);
+  };
 
   const handleRematch = () => {
     onPlayClick();
-    const safeHp =
-      battleStatus === 'defeat'
-        ? Math.max(1, Math.round(maxHeroHp * 0.5))
-        : Math.max(1, heroHpRef.current);
-    initBattleInstance(monster.id, safeHp, heroMpRef.current);
+    clearPendingTimeouts();
+    const now = performance.now();
+    const freshId = createFreshBattleId(monster.id);
+    const spawned = createEncounterEnemies(monster, now);
+    const mainId = spawned[0].id;
+    const loadedWorld = loadWorldSaveState(
+      character,
+      INITIAL_WORLD_POSITION,
+      canOccupyPosition,
+    );
+    const startHp = Math.max(1, Math.min(maxHeroHp, loadedWorld.hp));
+    const startMp = Math.max(0, Math.min(maxHeroMp, loadedWorld.mp));
+
+    battleIdRef.current = freshId;
+    battleStatusRef.current = 'fighting';
+    battleStartTimeRef.current = now;
+    heroHpRef.current = startHp;
+    heroMpRef.current = startMp;
+    heroPosRef.current = {x: 3.1, y: 4.5, direction: 'right'};
+    enemiesRef.current = spawned;
+    selectedTargetIdRef.current = mainId;
+    projectilesRef.current = [];
+    vfxRef.current = [];
+    cooldownRef.current = {};
+    defenseBuffUntilRef.current = 0;
+    defenseBuffPctRef.current = 0;
+
+    setBattleId(freshId);
+    setBattleStatus('fighting');
+    setHeroHp(startHp);
+    setHeroMp(startMp);
+    setHeroPos(heroPosRef.current);
+    setEnemies(spawned);
+    setSelectedTargetId(mainId);
+    setProjectiles([]);
+    setVfxEffects([]);
+    setPopups([]);
+    setCooldownReadyBySkillId({});
+    setDefenseBuffUntil(0);
+    setDefenseBuffPercent(0);
+    setSummary(null);
+    setLevelUpModalData(null);
   };
 
-  // Keyboard shortcuts (1/2/3 Skills, Q/E Potions, Escape to flee)
   const potionItems = useMemo(() => {
     const ids = ['pot-hp-small', 'pot-hp-medium', 'pot-mp-small', 'pot-mp-medium'];
     return ids
       .map((id) => {
         const def = getItemDefinition(id);
-        const qty =
-          inventorySave.items.find((entry) => entry.itemId === id)?.quantity ?? 0;
+        const qty = inventorySave.items.find((e) => e.itemId === id)?.quantity ?? 0;
         return def ? {def, qty} : null;
       })
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      .filter((x): x is {def: NonNullable<ReturnType<typeof getItemDefinition>>; qty: number} => Boolean(x))
+      .filter((x) => x.qty > 0)
+      .slice(0, 2);
   }, [inventorySave.items]);
 
-  const firstUsableHpPotion = potionItems.find(
-    (p) => p.def.category === 'hp_potion' && p.qty > 0,
-  );
-  const firstUsableMpPotion = potionItems.find(
-    (p) => p.def.category === 'mp_potion' && p.qty > 0,
-  );
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (battleStatusRef.current !== 'fighting') return;
-      if (e.key === '1' && classSkills[0]) {
-        e.preventDefault();
-        handleUseSkill(classSkills[0]);
-      } else if (e.key === '2' && classSkills[1]) {
-        e.preventDefault();
-        handleUseSkill(classSkills[1]);
-      } else if (e.key === '3' && classSkills[2]) {
-        e.preventDefault();
-        handleUseSkill(classSkills[2]);
-      } else if ((e.key === 'q' || e.key === 'Q') && firstUsableHpPotion) {
-        e.preventDefault();
-        handleUseBattlePotion(firstUsableHpPotion.def.id);
-      } else if ((e.key === 'w' || e.key === 'W') && firstUsableMpPotion) {
-        e.preventDefault();
-        handleUseBattlePotion(firstUsableMpPotion.def.id);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    classSkills,
-    firstUsableHpPotion,
-    firstUsableMpPotion,
-    handleUseBattlePotion,
-    handleUseSkill,
-  ]);
-
-  const heroHpPct = Math.max(0, Math.min(100, Math.round((heroHp / maxHeroHp) * 100)));
-  const heroMpPct = Math.max(0, Math.min(100, Math.round((heroMp / maxHeroMp) * 100)));
-  const monsterHpPct = Math.max(
-    0,
-    Math.min(100, Math.round((monsterHp / monster.maxHp) * 100)),
-  );
-  const isGuardActive = defenseBuffUntil > nowMs && defenseBuffPercent > 0;
-  const guardRemainingSec = isGuardActive
-    ? Math.max(0.1, (defenseBuffUntil - nowMs) / 1000).toFixed(1)
-    : null;
-
-  const telegraphProgressPct =
-    enemyPhase === 'telegraph'
-      ? Math.max(
-          0,
-          Math.min(
-            100,
-            Math.round(
-              ((nowMs - enemyPhaseStartMs) /
-                Math.max(1, enemyPhaseEndMs - enemyPhaseStartMs)) *
-                100,
-            ),
-          ),
-        )
-      : 0;
-
   const diffStyle = DIFFICULTY_BADGE[monster.difficulty] ?? DIFFICULTY_BADGE.Easy;
+  const isGuardActive = defenseBuffUntil > nowMs;
+  const activeTarget =
+    enemies.find((e) => e.id === selectedTargetId) ?? enemies[0];
   const dropItemDef = getItemDefinition(monster.dropItemId);
+
+  const basicReadyAt = cooldownReadyBySkillId[basicAttackSkill.id] ?? 0;
+  const basicCdLeft = Math.max(0, basicReadyAt - nowMs);
+  const basicCdPct =
+    basicCdLeft > 0 ? Math.min(100, Math.round((basicCdLeft / basicAttackSkill.cooldownMs) * 100)) : 0;
 
   return (
     <section
-      aria-label={`สนามต่อสู้ Combat Arena พบ ${monster.nameEnglish}`}
-      className="py-3 sm:py-5 [@media(orientation:landscape)_and_(max-height:560px)]:py-0 landscape-cockpit-viewport [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:overflow-hidden bg-[#0D1021]"
+      aria-label={`Action RPG Combat กับ ${monster.nameThai}`}
+      className="h-[100dvh] w-full flex flex-col bg-[#080B18] overflow-hidden select-none pl-[max(0.25rem,var(--safe-left))] pr-[max(0.25rem,var(--safe-right))] pt-[max(0.25rem,var(--safe-top))] pb-[max(0.25rem,var(--safe-bottom))]"
     >
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 safe-px space-y-3 sm:space-y-4 [@media(orientation:landscape)_and_(max-height:560px)]:max-w-none [@media(orientation:landscape)_and_(max-height:560px)]:w-full [@media(orientation:landscape)_and_(max-height:560px)]:h-full [@media(orientation:landscape)_and_(max-height:560px)]:pl-[max(0.5rem,var(--safe-left))] [@media(orientation:landscape)_and_(max-height:560px)]:pr-[max(0.5rem,var(--safe-right))] [@media(orientation:landscape)_and_(max-height:560px)]:pt-[max(0.25rem,var(--safe-top))] [@media(orientation:landscape)_and_(max-height:560px)]:pb-[max(0.25rem,var(--safe-bottom))] [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:gap-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-0">
-        {/* Top Combat Header Bar */}
-        <header className="pixel-frame-gold px-3 py-2 sm:px-4 sm:py-3 [@media(orientation:landscape)_and_(max-height:560px)]:px-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:py-1.5 bg-[#12162F] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 [@media(orientation:landscape)_and_(max-height:560px)]:w-8 [@media(orientation:landscape)_and_(max-height:560px)]:h-8 bg-[#2A1818] border-2 border-[#FB7185] flex items-center justify-center shrink-0">
-              <Swords className="w-5 h-5 text-[#FB7185]" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-pixel text-sm sm:text-base [@media(orientation:landscape)_and_(max-height:560px)]:text-xs text-[#F5B82E] truncate">
-                  REAL-TIME COMBAT
-                </h1>
-                <span
-                  className="font-pixel text-[10px] px-1.5 py-0.5 border"
-                  style={{
-                    borderColor: diffStyle.border,
-                    color: diffStyle.text,
-                    backgroundColor: diffStyle.bg,
-                  }}
-                >
-                  {monster.difficulty}
-                </span>
-                <span className="hidden sm:inline text-xs text-[#9AA6D6] truncate">
-                  {monster.zoneNameThai}
-                </span>
-              </div>
-              <div className="text-[11px] text-[#C8D0F0] flex flex-wrap items-center gap-2 tabular-nums">
-                <span>
-                  {character.callsign} LV.{effectiveStats.base.level} (ATK{' '}
-                  <strong className="text-[#FB7185]">{effectiveStats.totals.atk}</strong> ·
-                  DEF <strong className="text-[#2EE59D]">{effectiveStats.totals.def}</strong>)
-                </span>
-                <span className="inline-flex items-center gap-1 text-[#FDE68A] font-pixel text-[10px]">
-                  <PixelCoinIcon className="w-3 h-3 shrink-0" />
-                  {playerGold} G
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {battleStatus === 'fighting' ? (
-              <button
-                type="button"
-                onClick={handleEscapeBattle}
-                className="pixel-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] text-xs font-bold text-[#FDE68A] cursor-pointer"
-              >
-                <Footprints className="w-4 h-4 text-[#F5B82E] shrink-0" />
-                <span>หนี (Escape)</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onPlayClick();
-                  onBackToWorld();
+      {/* Compact Top Header */}
+      <header className="relative z-40 hud-bar-surface px-2 py-1 sm:px-3 sm:py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-pixel text-[11px] sm:text-xs text-[#F5B82E] truncate">
+                {monster.nameThai}
+              </span>
+              <span
+                className="font-pixel text-[9px] px-1 py-0.5 border shrink-0"
+                style={{
+                  borderColor: diffStyle.border,
+                  color: diffStyle.text,
+                  backgroundColor: diffStyle.bg,
                 }}
-                className="pixel-btn-primary inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] text-xs font-bold cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span>กลับ Pixel World</span>
-              </button>
-            )}
+                {monster.difficulty}
+              </span>
+            </div>
+            <div className="text-[10px] text-[#C8D0F0] flex items-center gap-2 tabular-nums">
+              <span className="truncate">
+                {character.callsign} · ATK {effectiveStats.totals.atk} · DEF{' '}
+                {effectiveStats.totals.def}
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-0.5 text-[#FDE68A] font-pixel text-[9px]">
+                <PixelCoinIcon className="w-3 h-3 shrink-0" />
+                {playerGold}G
+              </span>
+            </div>
           </div>
-        </header>
+        </div>
 
-        {/* Main Combat Cockpit (Landscape 2-column / Portrait stacked) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-12 [@media(orientation:landscape)_and_(max-height:560px)]:flex-1 [@media(orientation:landscape)_and_(max-height:560px)]:min-h-0 gap-3 [@media(orientation:landscape)_and_(max-height:560px)]:gap-2">
-          {/* LEFT / MAIN: 2D Battle Stage + HP/MP Bars + Telegraph + Battle Log */}
-          <div className="lg:col-span-7 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-7 flex flex-col gap-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:gap-1.5 min-h-0">
-            {/* 2D Battle Stage Canvas */}
-            <div className="pixel-frame relative overflow-hidden bg-gradient-to-b from-[#111936] via-[#172546] to-[#1D4029] p-3 sm:p-5 [@media(orientation:landscape)_and_(max-height:560px)]:p-2.5 flex-1 flex flex-col justify-between min-h-[250px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-0">
-              {/* Pixel Starfield Backdrop Accent */}
-              <div
-                className="absolute inset-x-0 bottom-0 h-1/3 bg-[#244E32] border-t-2 border-[#378C47]/60 pointer-events-none"
-                aria-hidden="true"
-              />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setLogOpen((p) => !p)}
+            aria-label="เปิด/ปิด Battle Log"
+            className="inline-flex items-center gap-1 px-2.5 min-h-[38px] bg-[#161B36] hover:bg-[#222A54] border border-[#4B5896] text-[10px] font-pixel text-[#C8D0F0] cursor-pointer"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <span className="hidden sm:inline">LOG</span>
+          </button>
 
-              {/* Top Unit Bars: Hero vs Monster */}
-              <div className="relative z-10 grid grid-cols-2 gap-3 sm:gap-5 items-start">
-                {/* Hero Status Card */}
-                <div className="p-2 sm:p-2.5 bg-[#0D1021]/90 border-2 border-[#38BDF8] space-y-1.5">
-                  <div className="flex items-center justify-between gap-1 text-xs">
-                    <span className="font-bold text-white truncate">
-                      {character.callsign}
-                    </span>
-                    <span
-                      className="font-pixel text-[10px] shrink-0"
-                      style={{color: classInfo.accentHex}}
-                    >
-                      {character.englishName}
-                    </span>
-                  </div>
+          {battleStatus === 'fighting' ? (
+            <button
+              type="button"
+              onClick={handleEscapeBattle}
+              className="pixel-btn-secondary inline-flex items-center gap-1 px-2.5 min-h-[38px] text-[11px] font-bold text-[#FDE68A] cursor-pointer"
+            >
+              <Footprints className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" />
+              <span>Escape</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onPlayClick();
+                onBackToWorld();
+              }}
+              className="pixel-btn-primary inline-flex items-center gap-1 px-2.5 min-h-[38px] text-[11px] font-bold cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>World</span>
+            </button>
+          )}
+        </div>
+      </header>
 
-                  {/* Hero HP */}
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between text-[10px] font-pixel tabular-nums">
-                      <span className="text-[#EF4444]">HP</span>
-                      <span className="text-white">
-                        {heroHp}/{maxHeroHp}
-                      </span>
-                    </div>
-                    <div className="pixel-bar-track h-2.5 p-[1px]">
-                      <div
-                        className="h-full bg-[#EF4444] transition-all duration-150"
-                        style={{width: `${heroHpPct}%`}}
-                      />
-                    </div>
-                  </div>
+      {/* Main Full-Screen Interactive Action Arena */}
+      <div
+        className={`relative flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${getZoneBackdropClass(
+          monster.id,
+        )} border-x-2 border-b-2 border-[#2C3668]`}
+      >
+        {/* Subtle Pixel Ground Tile Grid Texture */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-15 pointer-events-none"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(255,255,255,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.22) 1px, transparent 1px)',
+            backgroundSize: '48px 48px',
+          }}
+        />
 
-                  {/* Hero MP */}
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between text-[10px] font-pixel tabular-nums">
-                      <span className="text-[#38BDF8]">MP</span>
-                      <span className="text-white">
-                        {heroMp}/{maxHeroMp}
-                      </span>
-                    </div>
-                    <div className="pixel-bar-track h-2 p-[1px]">
-                      <div
-                        className="h-full bg-[#38BDF8] transition-all duration-150"
-                        style={{width: `${heroMpPct}%`}}
-                      />
-                    </div>
-                  </div>
+        {/* Top-Left: Live Compact Player Status Panel */}
+        <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-30 flex flex-col gap-1">
+          <PlayerStatusPanel
+            level={effectiveStats.base.level}
+            hp={heroHp}
+            maxHp={maxHeroHp}
+            mp={heroMp}
+            maxMp={maxHeroMp}
+          />
+          {isGuardActive && (
+            <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 bg-[#0F2B23]/92 border border-[#2EE59D] font-pixel text-[9px] text-[#A7F3D0] tabular-nums">
+              <Shield className="w-3 h-3 text-[#2EE59D]" />
+              <span>
+                GUARD -{defenseBuffPercent}% ({((defenseBuffUntil - nowMs) / 1000).toFixed(1)}s)
+              </span>
+            </div>
+          )}
+        </div>
 
-                  {isGuardActive && (
-                    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#0F2B23] border border-[#2EE59D] text-[10px] font-pixel text-[#A7F3D0] tabular-nums">
-                      <Shield className="w-3 h-3 text-[#2EE59D]" />
-                      <span>GUARD -{defenseBuffPercent}% ({guardRemainingSec}s)</span>
-                    </div>
-                  )}
-                </div>
+        {/* Top-Center: Boss Attack Warning Banner (when Forest Guardian telegraphs) */}
+        {enemies.some(
+          (en) =>
+            en.isMain &&
+            en.monsterId === 'forest_guardian' &&
+            en.phase === 'telegraph' &&
+            en.hp > 0,
+        ) && (
+          <div
+            role="alert"
+            className="boss-warn-pulse absolute top-2 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 bg-[#450A14]/95 border-2 border-[#F5B82E] shadow-xl flex items-center gap-1.5 pointer-events-none whitespace-nowrap"
+          >
+            <AlertTriangle className="w-4 h-4 text-[#FDE68A] shrink-0" />
+            <span className="font-pixel text-[10px] sm:text-xs text-[#FEF08A] tracking-wider">
+              BOSS ATTACK! หลบด่วน!
+            </span>
+          </div>
+        )}
 
-                {/* Monster Status Card + Telegraph Alert */}
-                <div className="p-2 sm:p-2.5 bg-[#0D1021]/90 border-2 border-[#FB7185] space-y-1.5">
-                  <div className="flex items-center justify-between gap-1 text-xs">
-                    <span className="font-bold text-white truncate">
-                      {monster.nameThai}
-                    </span>
-                    <span
-                      className="font-pixel text-[10px] shrink-0"
-                      style={{color: monster.accentHex}}
-                    >
-                      {monster.nameEnglish}
-                    </span>
-                  </div>
-
-                  {/* Monster HP */}
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between text-[10px] font-pixel tabular-nums">
-                      <span className="text-[#FB7185]">HP</span>
-                      <span className="text-white">
-                        {monsterHp}/{monster.maxHp}
-                      </span>
-                    </div>
-                    <div className="pixel-bar-track h-3 p-[1px]">
-                      <div
-                        className="h-full transition-all duration-150"
-                        style={{
-                          width: `${monsterHpPct}%`,
-                          backgroundColor: monster.accentHex,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Monster Stats & AI Telegraph Indicator */}
-                  {enemyPhase === 'telegraph' && battleStatus === 'fighting' ? (
-                    <div className="p-1 bg-[#2A1215] border border-[#F5B82E] space-y-1">
-                      <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-[#FDE68A]">
-                        <span className="inline-flex items-center gap-1 truncate">
-                          <AlertTriangle className="w-3 h-3 text-[#F5B82E] shrink-0" />
-                          <span className="truncate">เตรียมโจมตี: {currentPattern.nameThai}</span>
-                        </span>
-                        <span className="font-pixel text-[9px] text-[#EF4444] shrink-0">
-                          WARN!
-                        </span>
-                      </div>
-                      <div className="h-1.5 bg-[#0D1021] border border-[#F5B82E]/50">
-                        <div
-                          className="h-full bg-[#EF4444]"
-                          style={{width: `${telegraphProgressPct}%`}}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-[#C8D0F0] font-pixel tabular-nums">
-                      <span>ATK {monster.atk}</span>
-                      <span>DEF {monster.def}</span>
-                      <span className="text-[#FDE68A]">
-                        +{monster.expReward}EXP / +{monster.goldReward}G
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Center Arena Sprites & Floating Damage Numbers */}
-              <div className="relative z-10 flex items-end justify-around py-4 sm:py-6 [@media(orientation:landscape)_and_(max-height:560px)]:py-2">
-                {/* HERO SPRITE SIDE */}
-                <div className="relative flex flex-col items-center">
-                  {/* Floating Popups over Hero */}
-                  {popups
-                    .filter((p) => p.target === 'hero')
-                    .map((p) => (
-                      <div
-                        key={p.id}
-                        className={`combat-damage-float absolute -top-5 left-1/2 z-30 font-pixel text-xs sm:text-sm whitespace-nowrap pointer-events-none drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)] ${
-                          p.tone === 'heal'
-                            ? 'text-[#2EE59D]'
-                            : p.tone === 'mp'
-                              ? 'text-[#38BDF8]'
-                              : p.tone === 'guard'
-                                ? 'text-[#FDE68A]'
-                                : p.tone === 'crit'
-                                  ? 'text-[#F5B82E]'
-                                  : 'text-[#FB7185]'
-                        }`}
-                        style={{marginLeft: `${p.offsetX}px`}}
-                      >
-                        {p.text}
-                      </div>
-                    ))}
-
-                  <div
-                    className={`relative w-20 h-20 sm:w-24 sm:h-24 [@media(orientation:landscape)_and_(max-height:560px)]:w-16 [@media(orientation:landscape)_and_(max-height:560px)]:h-16 ${
-                      heroAnim === 'attack'
-                        ? 'combat-lunge-right'
-                        : heroAnim === 'hit'
-                          ? 'combat-hit-shake'
-                          : 'pixel-sprite-idle'
+        {/* Top-Right: Selected Target Monster HP Card */}
+        {activeTarget && (
+          <div className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-30 w-[166px] sm:w-[218px] p-1.5 sm:p-2 bg-[#0B0E1D]/90 border-2 border-[#FB7185] shadow-lg">
+            <div className="flex items-center justify-between gap-1 text-[10px] mb-1">
+              <span className="font-bold text-white truncate">
+                {activeTarget.nameThai}
+              </span>
+              <span className="font-pixel text-[8px] px-1 py-0.5 bg-[#26121A] border border-[#FB7185]/70 text-[#FECACA] shrink-0">
+                {activeTarget.isMain ? 'MAIN' : 'MINION'}
+              </span>
+            </div>
+            <SmoothVitalBar
+              label="HP"
+              current={activeTarget.hp}
+              max={activeTarget.maxHp}
+              colorClass="bg-[#FB7185]"
+              highlightClass="bg-[#FECDD3]"
+              ghostClass="bg-[#FDE68A]"
+              labelColorClass="text-[#FDA4AF]"
+              healFlashClass="bg-[#FFFFFF]/30"
+              barHeightClass="h-2.5 sm:h-3"
+            />
+            {(activeTarget.statusType || activeTarget.phase === 'telegraph') && (
+              <div className="flex items-center gap-1 mt-1">
+                {activeTarget.statusType && (
+                  <span
+                    className={`font-pixel text-[8px] px-1 py-0.5 border ${
+                      activeTarget.statusType === 'freeze'
+                        ? 'bg-[#0C2D48] border-[#7DD3FC] text-[#E0F2FE]'
+                        : 'bg-[#0F273B] border-[#38BDF8] text-[#BAE6FD]'
                     }`}
                   >
-                    {isGuardActive && (
-                      <div
-                        className="absolute -inset-1 border-2 border-[#2EE59D] bg-[#2EE59D]/10 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <TopDownPlayerSprite
-                      classId={character.classId}
-                      direction="right"
-                      walkFrame={heroAnim === 'attack' ? 1 : 0}
-                    />
-                  </div>
-                </div>
-
-                {/* VS Clash Indicator */}
-                <div className="self-center px-2 py-1 bg-[#0D1021]/80 border border-[#3C4678] font-pixel text-[10px] sm:text-xs text-[#F5B82E]">
-                  VS
-                </div>
-
-                {/* MONSTER SPRITE SIDE */}
-                <div className="relative flex flex-col items-center">
-                  {/* Floating Popups over Monster */}
-                  {popups
-                    .filter((p) => p.target === 'monster')
-                    .map((p) => (
-                      <div
-                        key={p.id}
-                        className={`combat-damage-float absolute -top-5 left-1/2 z-30 font-pixel text-sm sm:text-base whitespace-nowrap pointer-events-none drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)] ${
-                          p.tone === 'crit' ? 'text-[#F5B82E]' : 'text-white'
-                        }`}
-                        style={{marginLeft: `${p.offsetX}px`}}
-                      >
-                        {p.text}
-                      </div>
-                    ))}
-
-                  <div
-                    className={`relative ${
-                      monster.id === 'forest_guardian'
-                        ? 'w-24 h-24 sm:w-28 sm:h-28 [@media(orientation:landscape)_and_(max-height:560px)]:w-20 [@media(orientation:landscape)_and_(max-height:560px)]:h-20'
-                        : 'w-20 h-20 sm:w-24 sm:h-24 [@media(orientation:landscape)_and_(max-height:560px)]:w-16 [@media(orientation:landscape)_and_(max-height:560px)]:h-16'
-                    } ${
-                      monsterAnim === 'attack'
-                        ? 'combat-lunge-left'
-                        : monsterAnim === 'hit'
-                          ? 'combat-hit-shake'
-                          : monsterHp > 0
-                            ? 'pixel-sprite-idle'
-                            : ''
-                    }`}
-                  >
-                    <MonsterPixelSprite
-                      monsterId={monster.id}
-                      className="w-full h-full"
-                      isTelegraphing={enemyPhase === 'telegraph' && battleStatus === 'fighting'}
-                      isHit={monsterAnim === 'hit'}
-                      isDefeated={monsterHp <= 0}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Drop Preview Strip */}
-              <div className="relative z-10 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#0D1021]/85 border border-[#2C3668] text-[11px] text-[#C8D0F0]">
-                <span className="truncate">{monster.descriptionThai}</span>
-                {dropItemDef && (
-                  <span className="inline-flex items-center gap-1 shrink-0 text-[#A7F3D0] font-semibold">
-                    <Sparkles className="w-3 h-3 text-[#F5B82E]" />
-                    <span>ดรอป: {dropItemDef.nameThai}</span>
+                    {activeTarget.statusType.toUpperCase()}
+                  </span>
+                )}
+                {activeTarget.phase === 'telegraph' && activeTarget.hp > 0 && (
+                  <span className="font-pixel text-[8px] px-1 py-0.5 bg-[#3B1218] border border-[#F5B82E] text-[#FDE68A]">
+                    ATTACKING!
                   </span>
                 )}
               </div>
-            </div>
-
-            {/* Battle Log Panel */}
-            <div className="pixel-frame p-2.5 sm:p-3 [@media(orientation:landscape)_and_(max-height:560px)]:p-2 bg-[#12162F] shrink-0">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <h2 className="font-pixel text-[10px] sm:text-xs text-[#F5B82E] inline-flex items-center gap-1.5">
-                  <ScrollText className="w-3.5 h-3.5 shrink-0" />
-                  <span>BATTLE LOG</span>
-                </h2>
-                <span className="font-pixel text-[9px] text-[#9AA6D6] tabular-nums">
-                  W:{combatSave.totalBattlesWon} · L:{combatSave.totalBattlesLost}
-                </span>
-              </div>
-              <ul
-                aria-label="บันทึกการต่อสู้ Battle Log"
-                className="h-[88px] sm:h-[112px] [@media(orientation:landscape)_and_(max-height:560px)]:h-[64px] overflow-y-auto modal-scroll-safe space-y-1 pr-1 text-[11px] sm:text-xs"
-              >
-                {battleLog.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className={`flex items-start gap-1.5 leading-snug ${
-                      entry.actor === 'hero'
-                        ? 'text-[#BAE6FD]'
-                        : entry.actor === 'monster'
-                          ? 'text-[#FECACA]'
-                          : 'text-[#FDE68A]'
-                    }`}
-                  >
-                    <span className="font-pixel text-[9px] text-[#64748B] tabular-nums shrink-0 mt-0.5">
-                      [{(entry.timestampMs / 1000).toFixed(1)}s]
-                    </span>
-                    <span>{entry.messageThai}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            )}
           </div>
+        )}
 
-          {/* RIGHT: 4-Class Combat Skills + Inventory Potions + Monster Switcher */}
-          <div className="lg:col-span-5 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-5 flex flex-col gap-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:gap-1.5 min-h-0 [@media(orientation:landscape)_and_(max-height:560px)]:overflow-y-auto modal-scroll-safe">
-            {/* Class Skills Panel */}
-            <div className="pixel-frame p-3 sm:p-4 [@media(orientation:landscape)_and_(max-height:560px)]:p-2.5 bg-[#141935] space-y-2.5 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-pixel text-xs text-[#F5B82E] inline-flex items-center gap-1.5">
-                  <Flame className="w-4 h-4 text-[#FB7185] shrink-0" />
-                  <span>SKILLS · {character.englishName}</span>
-                </h2>
-                <span className="hidden sm:inline font-pixel text-[10px] text-[#9AA6D6]">
-                  Keys 1 / 2 / 3
-                </span>
-              </div>
-
-              <div className="space-y-2 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-1.5">
-                {classSkills.map((skill, idx) => {
-                  const readyAt = cooldownReadyBySkillId[skill.id] ?? 0;
-                  const cooldownLeftMs = Math.max(0, readyAt - nowMs);
-                  const isOnCooldown = cooldownLeftMs > 0;
-                  const notEnoughMp = heroMp < skill.mpCost;
-                  const disabled =
-                    battleStatus !== 'fighting' || isOnCooldown || notEnoughMp;
-                  const cdPct = isOnCooldown
-                    ? Math.min(100, Math.round((cooldownLeftMs / skill.cooldownMs) * 100))
-                    : 0;
-
-                  return (
-                    <button
-                      key={skill.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => handleUseSkill(skill)}
-                      className={`relative w-full text-left p-2.5 sm:p-3 [@media(orientation:landscape)_and_(max-height:560px)]:p-2 min-h-[54px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[46px] border-2 overflow-hidden transition-transform ${
-                        disabled
-                          ? 'bg-[#101428] border-[#29325E] text-[#8E9AC9] cursor-not-allowed opacity-80'
-                          : 'bg-[#1B2349] hover:bg-[#232D5E] border-[#53609E] hover:border-[#F5B82E] text-white cursor-pointer active:translate-y-0.5'
-                      }`}
-                    >
-                      {/* Cooldown Sweep Overlay */}
-                      {isOnCooldown && (
-                        <div
-                          className="absolute inset-y-0 left-0 bg-[#0D1021]/70 pointer-events-none"
-                          style={{width: `${cdPct}%`}}
-                          aria-hidden="true"
-                        />
-                      )}
-
-                      <div className="relative z-10 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className="font-pixel text-[10px] px-1 py-0.5 bg-[#0D1021] border"
-                              style={{
-                                borderColor: skill.accentHex,
-                                color: skill.accentHex,
-                              }}
-                            >
-                              [{idx + 1}]
-                            </span>
-                            <span className="font-bold text-xs sm:text-sm text-white">
-                              {skill.nameEnglish}
-                            </span>
-                            <span className="text-[11px] text-[#C8D0F0]">
-                              · {skill.nameThai}
-                            </span>
-                          </div>
-                          <p className="text-[11px] [@media(orientation:landscape)_and_(max-height:560px)]:hidden text-[#9AA6D6] mt-0.5">
-                            {skill.descriptionThai}
-                          </p>
-                        </div>
-
-                        <div className="shrink-0 text-right font-pixel text-[10px] tabular-nums space-y-0.5">
-                          <div
-                            className={
-                              skill.mpCost === 0
-                                ? 'text-[#2EE59D]'
-                                : notEnoughMp
-                                  ? 'text-[#EF4444]'
-                                  : 'text-[#38BDF8]'
-                            }
-                          >
-                            {skill.mpCost === 0 ? 'FREE' : `${skill.mpCost} MP`}
-                          </div>
-                          <div className="text-[#FDE68A]">
-                            {isOnCooldown
-                              ? `${(cooldownLeftMs / 1000).toFixed(1)}s`
-                              : `${(skill.cooldownMs / 1000).toFixed(1)}s CD`}
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+        {/* Collapsible Battle Log Drawer */}
+        {logOpen && (
+          <aside className="absolute top-[64px] right-1.5 sm:right-2 z-40 w-[240px] sm:w-[290px] max-h-[160px] bg-[#0B0E1D]/95 border-2 border-[#4B5896] p-2 shadow-2xl flex flex-col">
+            <div className="flex items-center justify-between pb-1 border-b border-[#252D57]">
+              <span className="font-pixel text-[9px] text-[#F5B82E]">
+                BATTLE LOG (W:{combatSave.totalBattlesWon} L:{combatSave.totalBattlesLost})
+              </span>
+              <button
+                type="button"
+                onClick={() => setLogOpen(false)}
+                className="text-[#C8D0F0] hover:text-white cursor-pointer"
+                aria-label="ปิด Battle Log"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
+            <ul className="overflow-y-auto modal-scroll-safe space-y-1 mt-1 text-[10px] leading-snug">
+              {battleLog.map((e) => (
+                <li
+                  key={e.id}
+                  className={
+                    e.actor === 'hero'
+                      ? 'text-[#BAE6FD]'
+                      : e.actor === 'monster'
+                        ? 'text-[#FECACA]'
+                        : 'text-[#FDE68A]'
+                  }
+                >
+                  {e.messageThai}
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
 
-            {/* Real Inventory Potions Panel */}
-            <div className="pixel-frame p-3 sm:p-4 [@media(orientation:landscape)_and_(max-height:560px)]:p-2 bg-[#141935] space-y-2 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-pixel text-[11px] text-[#2EE59D] inline-flex items-center gap-1.5">
-                  <Heart className="w-3.5 h-3.5 text-[#EF4444] shrink-0" />
-                  <span>POTIONS (กระเป๋าจริง)</span>
-                </h2>
+        {/* Arena Entities Layer: Enemies */}
+        {enemies.map((en) => {
+          const isSelected = en.id === selectedTargetId && en.hp > 0;
+          const isHit = nowMs < en.hitFlashUntilMs;
+          const isBossSize = en.isMain && en.monsterId === 'forest_guardian';
+          return (
+            <button
+              key={en.id}
+              type="button"
+              disabled={en.hp <= 0}
+              onClick={() => {
+                if (en.hp <= 0) return;
+                selectedTargetIdRef.current = en.id;
+                setSelectedTargetId(en.id);
+                onPlayClick();
+              }}
+              aria-label={`เลือกเป้าหมาย ${en.nameThai}`}
+              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer disabled:cursor-default focus:outline-none z-10"
+              style={{
+                left: `${(en.x / ARENA_WIDTH) * 100}%`,
+                top: `${(en.y / ARENA_HEIGHT) * 100}%`,
+                zIndex: Math.round(en.y * 10),
+              }}
+            >
+              {/* Overhead Mini HP Bar */}
+              {en.hp > 0 && (
+                <div className="mb-1 flex flex-col items-center gap-0.5 pointer-events-none">
+                  {en.statusType && (
+                    <span className="font-pixel text-[7px] px-1 bg-[#0C2D48]/95 border border-[#7DD3FC] text-[#E0F2FE]">
+                      {en.statusType === 'freeze' ? 'FREEZE' : 'SLOW'}
+                    </span>
+                  )}
+                  <div className="w-11 sm:w-14 h-1.5 bg-[#060914] border border-[#323C6B] p-[0.5px]">
+                    <div
+                      className="h-full bg-[#FB7185] transition-[width] duration-150"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (en.hp / en.maxHp) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Target Lock Ring */}
+              {isSelected && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 w-14 h-5 sm:w-16 sm:h-6 rounded-full border-2 border-[#F5B82E] bg-[#F5B82E]/15 pointer-events-none"
+                />
+              )}
+
+              {/* Telegraph Danger Ring */}
+              {en.phase === 'telegraph' && en.hp > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 w-20 h-8 rounded-full border-2 border-[#EF4444] bg-[#EF4444]/18 pointer-events-none"
+                />
+              )}
+
+              <div className={isBossSize ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-12 h-12 sm:w-16 sm:h-16'}>
+                <MonsterPixelSprite
+                  monsterId={en.monsterId}
+                  className="w-full h-full"
+                  isTelegraphing={en.phase === 'telegraph' && en.hp > 0}
+                  isHit={isHit}
+                  isDefeated={en.hp <= 0}
+                  animState={
+                    en.hp <= 0
+                      ? 'dead'
+                      : isHit
+                        ? 'hit'
+                        : en.phase === 'walk'
+                          ? 'walk'
+                          : 'idle'
+                  }
+                  facing={en.facing}
+                  statusEffect={en.statusType}
+                />
+              </div>
+            </button>
+          );
+        })}
+
+        {/* Arena Entities Layer: Player Hero */}
+        <div
+          className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none will-change-transform"
+          style={{
+            left: `${(heroPos.x / ARENA_WIDTH) * 100}%`,
+            top: `${(heroPos.y / ARENA_HEIGHT) * 100}%`,
+            zIndex: Math.round(heroPos.y * 10) + 1,
+          }}
+        >
+          {isGuardActive && (
+            <span
+              aria-hidden="true"
+              className="absolute -inset-1.5 rounded-full border-2 border-[#2EE59D] bg-[#2EE59D]/12"
+            />
+          )}
+          <div className="w-12 h-12 sm:w-16 sm:h-16">
+            <TopDownPlayerSprite
+              classId={character.classId}
+              direction={heroPos.direction}
+              walkFrame={walkFrame}
+              animState={
+                heroHp <= 0
+                  ? 'death'
+                  : heroAnim === 'attack'
+                    ? 'attack'
+                    : heroAnim === 'hit'
+                      ? 'hit'
+                      : heroMoving
+                        ? 'walk'
+                        : 'idle'
+              }
+            />
+          </div>
+        </div>
+
+        {/* Active Projectiles & Skill VFX Layer */}
+        <CombatVfxLayer projectiles={projectiles} effects={vfxEffects} />
+
+        {/* Floating Damage, Critical, Status, Heal & Miss Popups */}
+        <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+          {popups.map((p) => (
+            <div
+              key={p.id}
+              className={`combat-damage-float absolute font-pixel whitespace-nowrap drop-shadow-[0_2px_2px_rgba(0,0,0,0.95)] ${
+                p.tone === 'crit'
+                  ? 'text-sm sm:text-base text-[#F5B82E] font-bold'
+                  : p.tone === 'heal'
+                    ? 'text-xs sm:text-sm text-[#2EE59D]'
+                    : p.tone === 'mp'
+                      ? 'text-xs text-[#38BDF8]'
+                      : p.tone === 'status'
+                        ? 'text-[10px] sm:text-xs text-[#7DD3FC]'
+                        : p.tone === 'guard'
+                          ? 'text-[10px] text-[#A7F3D0]'
+                          : p.tone === 'miss'
+                            ? 'text-[10px] text-[#CBD5E1]'
+                            : 'text-xs sm:text-sm text-white'
+              }`}
+              style={{
+                left: `${(p.x / ARENA_WIDTH) * 100}%`,
+                top: `${(p.y / ARENA_HEIGHT) * 100}%`,
+                marginLeft: `${p.offsetX}px`,
+              }}
+            >
+              {p.text}
+            </div>
+          ))}
+        </div>
+
+        {/* Bottom-Left: Multi-Touch Virtual Joystick */}
+        <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-3 z-30">
+          <VirtualControls
+            variant="landscape-overlay"
+            activeVector={touchVec}
+            onVectorChange={(v) => {
+              touchVecRef.current = v;
+              setTouchVec(v);
+            }}
+            onResetPosition={() => {}}
+            coords={{x: Math.round(heroPos.x), y: Math.round(heroPos.y)}}
+            zoneLabel={monster.zoneNameThai}
+            isMoving={heroMoving}
+            locked={battleStatus !== 'fighting'}
+            nearbyNpc={null}
+            onTalkNpc={() => {}}
+            talkedCount={0}
+            totalNpcCount={0}
+          />
+        </div>
+
+        {/* Bottom-Right: Thumb-Friendly Attack + Class Skill Buttons + Potions + Target */}
+        <div className="absolute bottom-2 right-2 sm:bottom-3 sm:right-3 z-30 flex flex-col items-end gap-1.5">
+          {/* Quick Potions + Target Switch Strip */}
+          <div className="flex items-center gap-1.5">
+            {potionItems.map(({def, qty}) => {
+              const isHp = def.category === 'hp_potion';
+              const isFull = isHp ? heroHp >= maxHeroHp : heroMp >= maxHeroMp;
+              const disabled = battleStatus !== 'fighting' || qty <= 0 || isFull;
+              return (
                 <button
+                  key={def.id}
                   type="button"
-                  onClick={() => {
-                    onPlayClick();
-                    onOpenInventory();
+                  disabled={disabled}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (!disabled) {
+                      e.preventDefault();
+                      handleUseBattlePotion(def.id);
+                    }
                   }}
-                  disabled={battleStatus === 'fighting'}
-                  className={`font-pixel text-[10px] text-[#38BDF8] inline-flex items-center gap-1 ${
-                    battleStatus === 'fighting'
-                      ? 'opacity-40 cursor-not-allowed'
-                      : 'hover:underline cursor-pointer'
+                  onClick={() => handleUseBattlePotion(def.id)}
+                  className={`inline-flex items-center gap-1 px-2 min-h-[38px] border text-[9px] font-pixel tabular-nums ${
+                    disabled
+                      ? 'bg-[#0B0E1D]/70 border-[#252E56] text-[#6471A8] cursor-not-allowed'
+                      : 'bg-[#121936]/92 border-[#2EE59D] text-[#A7F3D0] cursor-pointer active:scale-95'
                   }`}
                 >
-                  <Backpack className="w-3 h-3" />
-                  <span>Inventory</span>
+                  <ItemPixelSprite iconType={def.iconType} className="w-4 h-4 shrink-0" />
+                  <span>{isHp ? 'HP' : 'MP'}</span>
+                  <span className="text-[#FDE68A]">x{qty}</span>
                 </button>
-              </div>
+              );
+            })}
 
-              <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
-                {potionItems.map(({def, qty}) => {
-                  const isHp = def.category === 'hp_potion';
-                  const isFull = isHp ? heroHp >= maxHeroHp : heroMp >= maxHeroMp;
-                  const disabled =
-                    battleStatus !== 'fighting' || qty <= 0 || isFull;
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                handleCycleTarget();
+              }}
+              onClick={handleCycleTarget}
+              disabled={battleStatus !== 'fighting'}
+              aria-label="สลับเป้าหมายมอนสเตอร์"
+              className="inline-flex items-center gap-1 px-2.5 min-h-[38px] bg-[#161B36]/92 border-2 border-[#FB7185] text-[#FECACA] font-pixel text-[9px] cursor-pointer active:scale-95"
+            >
+              <Crosshair className="w-3.5 h-3.5 shrink-0" />
+              <span>TARGET</span>
+            </button>
+          </div>
 
-                  return (
-                    <button
-                      key={def.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => handleUseBattlePotion(def.id)}
-                      className={`p-2 min-h-[44px] border flex items-center gap-2 text-left ${
-                        disabled
-                          ? 'bg-[#0D1021] border-[#252E56] text-[#7D89B8] cursor-not-allowed opacity-75'
-                          : 'bg-[#172144] hover:bg-[#202D5A] border-[#38BDF8]/70 text-white cursor-pointer'
+          {/* Class Skill Buttons Row + Primary ATTACK Button */}
+          <div className="flex items-end gap-1.5 sm:gap-2">
+            {/* Skill Buttons */}
+            <div className="flex items-center gap-1.5">
+              {activeSkills.map((skill, idx) => {
+                const readyAt = cooldownReadyBySkillId[skill.id] ?? 0;
+                const cdLeft = Math.max(0, readyAt - nowMs);
+                const onCd = cdLeft > 0;
+                const lowMp = heroMp < skill.mpCost;
+                const disabled = battleStatus !== 'fighting' || onCd || lowMp;
+                const cdPct = onCd
+                  ? Math.min(100, Math.round((cdLeft / skill.cooldownMs) * 100))
+                  : 0;
+
+                return (
+                  <button
+                    key={skill.id}
+                    type="button"
+                    disabled={disabled}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (!disabled) {
+                        e.preventDefault();
+                        handleUseSkill(skill);
+                      }
+                    }}
+                    aria-label={`ใช้สกิล ${skill.nameEnglish} (${skill.mpCost} MP)`}
+                    className={`relative w-[62px] sm:w-[74px] h-[62px] sm:h-[70px] border-2 flex flex-col items-center justify-center p-1 overflow-hidden transition-transform touch-manipulation ${
+                      disabled
+                        ? 'bg-[#0D1021]/88 border-[#2A335C] text-[#7D89B8] cursor-not-allowed opacity-85'
+                        : 'bg-[#171F42]/95 border-[#53609E] hover:border-[#F5B82E] text-white cursor-pointer active:scale-95 shadow-lg'
+                    }`}
+                    style={
+                      !disabled ? {borderColor: skill.accentHex} : undefined
+                    }
+                  >
+                    {onCd && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-x-0 bottom-0 bg-[#070914]/78 pointer-events-none"
+                        style={{height: `${cdPct}%`}}
+                      />
+                    )}
+                    <span className="absolute top-0.5 left-1 font-pixel text-[8px] text-[#9AA6D6]">
+                      {idx + 1}
+                    </span>
+                    <PixelSkillIcon vfxType={skill.vfxType} className="w-5 h-5 sm:w-6 sm:h-6 relative z-10" />
+                    <span className="relative z-10 font-pixel text-[7.5px] sm:text-[8.5px] leading-tight text-center truncate w-full mt-0.5">
+                      {skill.nameEnglish.split(' ')[0]}
+                    </span>
+                    <span
+                      className={`relative z-10 font-pixel text-[8px] leading-none tabular-nums mt-0.5 ${
+                        onCd
+                          ? 'text-[#FDE68A]'
+                          : lowMp
+                            ? 'text-[#EF4444]'
+                            : 'text-[#60A5FA]'
                       }`}
                     >
-                      <ItemPixelSprite
-                        iconType={def.iconType}
-                        className="w-6 h-6 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 leading-tight">
-                        <div className="text-[11px] font-bold truncate">
-                          {isHp
-                            ? `+${def.restoreAmount?.hp ?? 0} HP`
-                            : `+${def.restoreAmount?.mp ?? 0} MP`}
-                        </div>
-                        <div className="font-pixel text-[9px] text-[#FDE68A] tabular-nums">
-                          เหลือ x{qty}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      {onCd ? `${(cdLeft / 1000).toFixed(1)}s` : `${skill.mpCost}MP`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Quick Monster Selector (When battle ended or before engaging) */}
-            {onSelectMonster && battleStatus !== 'fighting' && (
-              <div className="pixel-frame p-2.5 bg-[#12162F] space-y-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:hidden">
-                <div className="font-pixel text-[10px] text-[#9AA6D6]">
-                  เลือกมอนสเตอร์ตัวอื่น:
-                </div>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {MONSTERS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        onPlayClick();
-                        onSelectMonster(m.id);
-                      }}
-                      className={`p-1.5 border text-center cursor-pointer ${
-                        m.id === monster.id
-                          ? 'bg-[#222B59] border-[#F5B82E] text-white'
-                          : 'bg-[#0D1021] border-[#2C3668] text-[#C8D0F0]'
-                      }`}
-                    >
-                      <MonsterPixelSprite
-                        monsterId={m.id}
-                        className="w-7 h-7 mx-auto"
-                      />
-                      <span className="block font-pixel text-[8px] truncate mt-0.5">
-                        {m.nameEnglish}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Large Primary ATTACK Button */}
+            <button
+              type="button"
+              disabled={battleStatus !== 'fighting' || basicCdLeft > 0}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (battleStatus === 'fighting' && basicCdLeft <= 0) {
+                  e.preventDefault();
+                  handleUseSkill(basicAttackSkill);
+                }
+              }}
+              aria-label={`โจมตีปกติ ${basicAttackSkill.nameEnglish}`}
+              className={`relative w-[76px] h-[76px] sm:w-[88px] sm:h-[88px] rounded-full border-[3px] flex flex-col items-center justify-center overflow-hidden shadow-2xl touch-manipulation transition-transform ${
+                battleStatus !== 'fighting' || basicCdLeft > 0
+                  ? 'bg-[#2C2418]/90 border-[#7A520B] text-[#C8B288] cursor-not-allowed'
+                  : 'bg-[#F5B82E] border-[#FFF3C4] text-[#0D1021] cursor-pointer active:scale-92'
+              }`}
+            >
+              {basicCdLeft > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-0 bg-[#0D1021]/60 pointer-events-none"
+                  style={{height: `${basicCdPct}%`}}
+                />
+              )}
+              <PixelSkillIcon vfxType={basicAttackSkill.vfxType} className="w-7 h-7 sm:w-8 sm:h-8 relative z-10" />
+              <span className="relative z-10 font-pixel text-[9px] sm:text-[10px] font-bold leading-none mt-0.5">
+                {basicCdLeft > 0 ? `${(basicCdLeft / 1000).toFixed(1)}s` : 'ATTACK'}
+              </span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Battle End Result Overlay (Victory / Defeat / Escaped) */}
+      {/* Battle End Result Overlay (Preserves Exact Existing Rewards / Defeat / Escape Flow) */}
       {summary && (
         <div
           role="dialog"
@@ -1571,6 +1938,26 @@ export function BattleArenaView({
                   </div>
                 )}
 
+                {summary.bonusMaterialId && (summary.bonusMaterialQty ?? 0) > 0 && (
+                  <div className="p-2.5 bg-[#23150C] border border-[#F97316] flex items-center gap-3">
+                    <ItemPixelSprite
+                      iconType={
+                        getItemDefinition(summary.bonusMaterialId)?.iconType ??
+                        'forge_stone'
+                      }
+                      className="w-8 h-8 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-pixel text-[10px] text-[#F97316]">
+                        FORGE MATERIAL · วัตถุดิบตีบวก
+                      </div>
+                      <div className="text-xs sm:text-sm font-bold text-[#FED7AA] truncate tabular-nums">
+                        {summary.bonusMaterialNameThai} x{summary.bonusMaterialQty}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {summary.leveledUp && (
                   <div className="p-2.5 bg-[#2A2112] border border-[#F5B82E] text-xs font-bold text-[#FDE68A]">
                     เลื่อนระดับเป็น LV.{summary.newLevel}! พลัง HP/MP ฟื้นฟูเต็ม 100% แล้ว
@@ -1619,7 +2006,30 @@ export function BattleArenaView({
               </div>
             )}
 
-            {/* Action Buttons */}
+            {/* Quick Monster Switcher */}
+            {onSelectMonster && (
+              <div className="grid grid-cols-5 gap-1">
+                {MONSTERS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      onPlayClick();
+                      onSelectMonster(m.id);
+                    }}
+                    className={`p-1 border text-center cursor-pointer ${
+                      m.id === monster.id
+                        ? 'bg-[#222B59] border-[#F5B82E] text-white'
+                        : 'bg-[#0D1021] border-[#2C3668] text-[#C8D0F0]'
+                    }`}
+                  >
+                    <MonsterPixelSprite monsterId={m.id} className="w-6 h-6 mx-auto" />
+                    <span className="block font-pixel text-[7px] truncate">{m.nameEnglish}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row gap-2 pt-1">
               <button
                 type="button"
@@ -1644,6 +2054,16 @@ export function BattleArenaView({
             </div>
           </div>
         </div>
+      )}
+      {/* Level Up Reward Modal (shown cleanly above victory summary) */}
+      {levelUpModalData && (
+        <LevelUpRewardModal
+          data={levelUpModalData}
+          onClose={() => {
+            onPlayClick();
+            setLevelUpModalData(null);
+          }}
+        />
       )}
     </section>
   );

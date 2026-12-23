@@ -1,6 +1,7 @@
+import {forwardRef} from 'react';
 import {TILE_PIXEL_SIZE} from '../../data/worldMapData';
 import type {CharacterClassId, Direction} from '../../types/rpg';
-import {TopDownPlayerSprite} from './PixelWorldSprites';
+import {type CharacterAnimState, TopDownPlayerSprite} from './PixelWorldSprites';
 
 interface PlayerProps {
   x: number;
@@ -10,19 +11,28 @@ interface PlayerProps {
   isMoving: boolean;
   classId: CharacterClassId;
   callsign: string;
+  animState?: CharacterAnimState;
 }
 
-export function Player({
-  x,
-  y,
-  direction,
-  walkFrame,
-  isMoving,
-  classId,
-  callsign,
-}: PlayerProps) {
+export const Player = forwardRef<HTMLDivElement, PlayerProps>(function Player(
+  {
+    x,
+    y,
+    direction,
+    walkFrame,
+    isMoving,
+    classId,
+    callsign,
+    animState,
+  },
+  ref,
+) {
+  const effectiveAnim: CharacterAnimState =
+    animState ?? (isMoving ? 'walk' : 'idle');
+
   return (
     <div
+      ref={ref}
       className="absolute top-0 left-0 pointer-events-none will-change-transform"
       style={{
         width: `${TILE_PIXEL_SIZE}px`,
@@ -31,29 +41,32 @@ export function Player({
         zIndex: Math.round(y * 10) + 10,
       }}
     >
-      {/* Hero Callsign Nameplate */}
-      <div className="absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 bg-[#0D1021]/90 border border-[#F5B82E] whitespace-nowrap">
-        <span className="font-pixel text-[9px] text-[#F5B82E] leading-none block">
+      {/* Crisp Compact Hero Callsign Nameplate */}
+      <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-[1px] bg-[#0D1021]/85 border border-[#F5B82E]/90 whitespace-nowrap">
+        <span className="font-pixel text-[8px] text-[#FDE68A] leading-none block">
           {callsign}
         </span>
       </div>
 
-      {/* Top-Down Pixel Sprite: Idle Animation when stopped, Walk Stride when moving */}
+      {/* High-detail 24x24 Top-Down Pixel Sprite */}
       <div
-        className={`w-full h-full p-0.5 ${
-          isMoving
+        className={`w-full h-full ${
+          effectiveAnim === 'walk'
             ? walkFrame === 1
-              ? '-translate-y-[3px]'
+              ? '-translate-y-[2.5px]'
               : 'translate-y-0'
-            : 'pixel-sprite-idle'
-        }`}
+            : effectiveAnim === 'idle'
+              ? 'pixel-sprite-idle'
+              : ''
+        } transition-transform duration-75`}
       >
         <TopDownPlayerSprite
           classId={classId}
           direction={direction}
-          walkFrame={isMoving ? walkFrame : 0}
+          walkFrame={effectiveAnim === 'walk' ? walkFrame : 0}
+          animState={effectiveAnim}
         />
       </div>
     </div>
   );
-}
+});

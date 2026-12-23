@@ -1,15 +1,24 @@
 import {TILE_PIXEL_SIZE} from '../../data/worldMapData';
-import type {NpcDefinition} from '../../types/rpg';
+import type {Direction, NpcDefinition} from '../../types/rpg';
 import {TopDownNpcSprite} from './PixelWorldSprites';
 
 interface NpcEntityProps {
   npc: NpcDefinition;
   isNearby: boolean;
   isTalking: boolean;
+  overrideFacing?: Direction;
   onTalkClick: (npc: NpcDefinition) => void;
 }
 
-export function NpcEntity({npc, isNearby, isTalking, onTalkClick}: NpcEntityProps) {
+export function NpcEntity({
+  npc,
+  isNearby,
+  isTalking,
+  overrideFacing,
+  onTalkClick,
+}: NpcEntityProps) {
+  const effectiveFacing = overrideFacing ?? npc.facing;
+
   return (
     <div
       className="absolute top-0 left-0"
@@ -20,34 +29,34 @@ export function NpcEntity({npc, isNearby, isTalking, onTalkClick}: NpcEntityProp
         zIndex: Math.round(npc.y * 10) + 10,
       }}
     >
-      {/* 8-bit Pixel Speech Indicator when Player is within range */}
+      {/* Crisp Pixel Talk Prompt when player is within interact radius */}
       {isNearby && !isTalking && (
         <button
           type="button"
           onClick={() => onTalkClick(npc)}
           aria-label={`พูดคุยกับ ${npc.name}`}
-          className="absolute -top-11 left-1/2 -translate-x-1/2 px-2 py-1 bg-[#F5B82E] border-2 border-[#0D1021] text-[#0D1021] shadow-md cursor-pointer animate-bounce whitespace-nowrap z-30"
+          className="absolute -top-10 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#F5B82E] border-2 border-[#0D1021] text-[#0D1021] shadow-md cursor-pointer animate-bounce whitespace-nowrap z-30 min-h-[24px]"
         >
-          <span className="font-pixel text-[9px] font-bold leading-none block">
+          <span className="font-pixel text-[8px] font-bold leading-none block">
             TALK
           </span>
         </button>
       )}
 
-      {/* NPC Nameplate */}
+      {/* Quiet Compact NPC Nameplate */}
       <div
-        className="absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 bg-[#0D1021]/90 border whitespace-nowrap pointer-events-none"
+        className="absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-[1px] bg-[#0D1021]/85 border whitespace-nowrap pointer-events-none"
         style={{borderColor: isNearby ? '#F5B82E' : npc.accentHex}}
       >
         <span
-          className="font-pixel text-[8px] leading-none block"
-          style={{color: isNearby ? '#F5B82E' : npc.accentHex}}
+          className="font-pixel text-[7.5px] leading-none block"
+          style={{color: isNearby ? '#FDE68A' : npc.accentHex}}
         >
           {npc.englishLabel}
         </span>
       </div>
 
-      {/* Crisp Pixel Sprite with subtle Idle animation */}
+      {/* High-detail 24x24 Stationary NPC Sprite with natural idle breathing */}
       <button
         type="button"
         onClick={() => {
@@ -56,11 +65,11 @@ export function NpcEntity({npc, isNearby, isTalking, onTalkClick}: NpcEntityProp
           }
         }}
         aria-label={`${npc.name} (${npc.role})`}
-        className={`w-full h-full p-0.5 block bg-transparent border-0 pixel-sprite-idle ${
-          isNearby ? 'cursor-pointer ring-2 ring-[#F5B82E]/80 rounded-none' : 'cursor-default'
+        className={`w-full h-full block bg-transparent border-0 pixel-sprite-idle ${
+          isNearby ? 'cursor-pointer ring-2 ring-[#F5B82E]/85' : 'cursor-default'
         }`}
       >
-        <TopDownNpcSprite npcId={npc.id} facing={npc.facing} />
+        <TopDownNpcSprite npcId={npc.id} facing={effectiveFacing} />
       </button>
     </div>
   );

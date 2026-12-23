@@ -19,6 +19,7 @@ const NPC_NAME_LOOKUP: Record<NpcId, string> = {
   merchant: 'พ่อค้าบารอน (Merchant)',
   scholar: 'นักปราชญ์ลิเลีย (Scholar)',
   questmaster: 'หัวหน้ากิลด์ไครอน (Quest Master)',
+  blacksmith: 'ช่างตีเหล็กโบริน (Blacksmith)',
 };
 
 const LESSON_LOOKUP = new Map(

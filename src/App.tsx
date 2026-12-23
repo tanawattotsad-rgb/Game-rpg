@@ -37,6 +37,11 @@ const ShopView = lazy(() =>
     default: m.ShopView,
   })),
 );
+const BlacksmithForgeView = lazy(() =>
+  import('./components/blacksmith/BlacksmithForgeView').then((m) => ({
+    default: m.BlacksmithForgeView,
+  })),
+);
 const GameWorld = lazy(() =>
   import('./components/world/GameWorld').then((m) => ({
     default: m.GameWorld,
@@ -159,6 +164,15 @@ export default function App() {
     navigateToView('shop');
   };
 
+  const handleEnterBlacksmith = () => {
+    playSelectSfx(soundEnabled);
+    if (!savedCharacter) {
+      navigateToView('character-select');
+      return;
+    }
+    navigateToView('blacksmith');
+  };
+
   const handleEnterBattle = (monsterId: MonsterId = 'slime') => {
     playSelectSfx(soundEnabled);
     if (!savedCharacter) {
@@ -267,6 +281,7 @@ export default function App() {
     activeView === 'quest-board' ||
     activeView === 'inventory' ||
     activeView === 'shop' ||
+    activeView === 'blacksmith' ||
     activeView === 'battle';
   const hideNavbarForWorldCockpit =
     isMobileLandscape && (activeView === 'pixel-world' || activeView === 'battle');
@@ -343,6 +358,13 @@ export default function App() {
                       className="font-pixel text-[11px] text-[#FB923C] hover:underline py-1 min-h-[36px] cursor-pointer"
                     >
                       Merchant Shop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleEnterBlacksmith}
+                      className="font-pixel text-[11px] text-[#F97316] hover:underline py-1 min-h-[36px] cursor-pointer"
+                    >
+                      Blacksmith Forge
                     </button>
                     <button
                       type="button"
@@ -449,6 +471,7 @@ export default function App() {
             onOpenQuestBoard={handleEnterQuestBoard}
             onOpenInventory={handleEnterInventory}
             onOpenShop={handleEnterShop}
+            onOpenBlacksmith={handleEnterBlacksmith}
             onOpenBattle={handleEnterBattle}
             onStepSound={() => playClickSfx(soundEnabled)}
             onBumpSound={() => playErrorSfx(soundEnabled)}
@@ -495,6 +518,7 @@ export default function App() {
             onOpenQuestBoard={handleEnterQuestBoard}
             onOpenLearningHub={handleEnterLearningHub}
             onOpenShop={handleEnterShop}
+            onOpenBlacksmith={handleEnterBlacksmith}
             onPlayClick={() => playClickSfx(soundEnabled)}
             onPlaySuccess={() => playLevelUpSfx(soundEnabled)}
             onPlayError={() => playErrorSfx(soundEnabled)}
@@ -509,6 +533,23 @@ export default function App() {
               navigateToView('pixel-world');
             }}
             onOpenInventory={handleEnterInventory}
+            onOpenQuestBoard={handleEnterQuestBoard}
+            onOpenBlacksmith={handleEnterBlacksmith}
+            onPlayClick={() => playClickSfx(soundEnabled)}
+            onPlaySuccess={() => playLevelUpSfx(soundEnabled)}
+            onPlayError={() => playErrorSfx(soundEnabled)}
+          />
+        )}
+
+        {activeView === 'blacksmith' && savedCharacter && (
+          <BlacksmithForgeView
+            character={savedCharacter}
+            onBackToWorld={() => {
+              playClickSfx(soundEnabled);
+              navigateToView('pixel-world');
+            }}
+            onOpenInventory={handleEnterInventory}
+            onOpenShop={handleEnterShop}
             onOpenQuestBoard={handleEnterQuestBoard}
             onPlayClick={() => playClickSfx(soundEnabled)}
             onPlaySuccess={() => playLevelUpSfx(soundEnabled)}
@@ -542,6 +583,7 @@ export default function App() {
         activeView !== 'quest-board' &&
         activeView !== 'inventory' &&
         activeView !== 'shop' &&
+        activeView !== 'blacksmith' &&
         activeView !== 'battle' && (
           <Footer
             soundEnabled={soundEnabled}

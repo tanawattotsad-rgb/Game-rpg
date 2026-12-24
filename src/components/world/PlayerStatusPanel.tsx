@@ -191,6 +191,11 @@ export function PlayerStatusPanel({
           <span className="font-pixel text-[11px] sm:text-xs leading-tight text-[#F5B82E] font-bold tabular-nums mt-[1px]">
             {safeLevel}
           </span>
+          {safeLevel >= 50 && (
+            <span className="font-pixel text-[6.5px] leading-none text-[#2EE59D] mt-[1px]">
+              MAX
+            </span>
+          )}
         </div>
 
         {/* Stacked Horizontal HP (Red) & MP (Blue) Bars */}

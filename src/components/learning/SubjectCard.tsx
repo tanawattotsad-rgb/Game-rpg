@@ -27,7 +27,7 @@ export function SubjectCard({
     <article
       className={`${
         isLastSelected ? 'pixel-frame-selected' : 'pixel-frame'
-      } pixel-card-interactive p-4 sm:p-5 flex flex-col justify-between gap-4`}
+      } pixel-panel-enter pixel-card-interactive p-4 sm:p-5 [@media(orientation:landscape)_and_(max-height:560px)]:p-3.5 flex flex-col justify-between gap-4 [@media(orientation:landscape)_and_(max-height:560px)]:gap-3`}
     >
       <div className="space-y-3.5">
         {/* Top Section: Pixel Art Illustration + Subject Titles */}
@@ -133,7 +133,7 @@ export function SubjectCard({
         <button
           type="button"
           onClick={() => onEnterSubject(subject)}
-          className="pixel-btn-primary w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer"
+          className="pixel-btn-primary w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer active:scale-[0.98] transition-transform duration-150"
         >
           <span>เข้าเรียน · {subject.thaiName}</span>
           <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />

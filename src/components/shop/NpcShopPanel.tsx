@@ -25,7 +25,7 @@ export function NpcShopPanel({
   );
 
   return (
-    <div className="mt-3 p-3 sm:p-3.5 bg-[#0D1021] border-2 border-[#FB923C] space-y-3">
+    <div className="pixel-panel-enter mt-3 p-3 sm:p-3.5 bg-[#0D1021] border-2 border-[#F5B82E]/80 space-y-3">
       {/* Header Summary */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#27305F]">
         <div className="flex items-center gap-2">

@@ -89,11 +89,11 @@ export function CharacterStatusModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="character-status-title"
-      className="fixed inset-0 z-50 bg-[#070914]/80 backdrop-blur-[2px] flex items-center justify-center safe-inset-hud overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#070914]/80 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
     >
-      <div className="w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-5xl max-h-[92dvh] overflow-y-auto modal-scroll-safe pixel-frame-gold bg-[#12162F] p-3.5 sm:p-5 shadow-2xl space-y-3 sm:space-y-4">
-        {/* Header: Portrait + Name + Class + Level + Close */}
-        <div className="flex items-start justify-between gap-3 pb-2.5 sm:pb-3 border-b-2 border-[#27305F]">
+      <div className="pixel-modal-enter w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-5xl max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl">
+        {/* Pinned Header: Portrait + Name + Class + Level + Close */}
+        <header className="shrink-0 flex items-start justify-between gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 border-b-2 border-[#27305F] bg-[#161B36]">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className="w-14 h-14 sm:w-16 sm:h-16 bg-[#0D1021] border-2 shrink-0 overflow-hidden"
@@ -115,8 +115,13 @@ export function CharacterStatusModal({
                 >
                   {classInfo.englishName} · {classInfo.thaiTitle}
                 </span>
-                <span className="font-pixel text-[11px] text-[#F5B82E]">
-                  LV.{progression.level}
+                <span className="font-pixel text-[11px] text-[#F5B82E] inline-flex items-center gap-1 tabular-nums">
+                  <span>LV.{progression.level}</span>
+                  {progression.isMaxTier && (
+                    <span className="px-1 py-[1px] text-[9px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                      MAX
+                    </span>
+                  )}
                 </span>
               </div>
 
@@ -140,9 +145,10 @@ export function CharacterStatusModal({
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </header>
 
-        {/* Landscape 2-Column Content Split */}
+        {/* Scrollable Landscape 2-Column Content Split */}
+        <div className="flex-1 min-h-0 overflow-y-auto modal-scroll-safe px-3.5 py-3 sm:px-5 sm:py-4">
         <div className="grid grid-cols-1 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-12 gap-3 sm:gap-4 items-start">
           {/* Left Column: Vitals + Core Stats */}
           <div className="[@media(orientation:landscape)_and_(max-height:560px)]:col-span-6 space-y-3">
@@ -198,7 +204,7 @@ export function CharacterStatusModal({
                 </div>
                 <p className="mt-1 text-[11px] text-[#9AA6D6]">
                   {progression.isMaxTier
-                    ? 'บรรลุระดับสูงสุดของหมู่บ้านเริ่มต้นแล้ว'
+                    ? 'บรรลุระดับสูงสุด LV.50 MAX แล้ว'
                     : `ต้องการอีก ${progression.xpRemainingToNext} EXP เพื่อเลื่อนเป็น LV.${progression.level + 1}`}
                 </p>
               </div>
@@ -360,7 +366,7 @@ export function CharacterStatusModal({
                   className={`${
                     canUseSkill
                       ? 'pixel-btn-secondary cursor-pointer'
-                      : 'bg-[#171C36] text-[#5B6799] border-2 border-[#252D57] cursor-not-allowed'
+                      : 'pixel-btn-disabled'
                   } px-3 py-2.5 min-h-[44px] text-xs font-semibold`}
                 >
                   {classInfo.id === 'healer'
@@ -375,7 +381,7 @@ export function CharacterStatusModal({
                   className={`${
                     canTrainHp
                       ? 'pixel-btn-secondary cursor-pointer'
-                      : 'bg-[#171C36] text-[#5B6799] border-2 border-[#252D57] cursor-not-allowed'
+                      : 'pixel-btn-disabled'
                   } px-3 py-2.5 min-h-[44px] text-xs font-semibold`}
                 >
                   ฝึกทนทาน (-15 HP)
@@ -388,7 +394,7 @@ export function CharacterStatusModal({
                   className={`${
                     needsRest
                       ? 'pixel-btn-primary cursor-pointer'
-                      : 'bg-[#171C36] text-[#5B6799] border-2 border-[#252D57] cursor-not-allowed'
+                      : 'pixel-btn-disabled'
                   } px-3 py-2.5 min-h-[44px] text-xs font-bold`}
                 >
                   พักฟื้นเต็มพลัง (100%)
@@ -397,15 +403,18 @@ export function CharacterStatusModal({
             </div>
           </div>
         </div>
+        </div>
 
-        {/* Footer Return Button */}
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full pixel-btn-primary py-3 min-h-[44px] text-sm font-bold cursor-pointer"
-        >
-          ปิดหน้าสถานะ · กลับเข้าสู่เกม
-        </button>
+        {/* Pinned Footer Return Button */}
+        <footer className="shrink-0 px-3.5 py-2.5 sm:px-5 sm:py-3 border-t-2 border-[#27305F] bg-[#0F1329]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full pixel-btn-primary py-2.5 min-h-[44px] text-sm font-bold cursor-pointer"
+          >
+            ปิดหน้าสถานะ · กลับเข้าสู่เกม
+          </button>
+        </footer>
       </div>
     </div>
   );

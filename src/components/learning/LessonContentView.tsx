@@ -52,7 +52,7 @@ export function LessonContentView({
   return (
     <article
       aria-label={`เนื้อหาบทเรียน ${lesson.titleThai}`}
-      className="max-w-4xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-6xl mx-auto space-y-4 sm:space-y-5"
+      className="pixel-panel-enter max-w-4xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-6xl mx-auto space-y-4 sm:space-y-5"
     >
       {/* Top Bar: Back to Lesson List & Reading Status */}
       <div className="pixel-frame-gold p-4 sm:p-5 bg-[#12162F] space-y-3">
@@ -332,10 +332,10 @@ export function LessonContentView({
             type="button"
             disabled={!previousLesson}
             onClick={() => previousLesson && onSelectLesson(previousLesson)}
-            className={`pixel-btn-secondary inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold ${
+            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold ${
               previousLesson
-                ? 'cursor-pointer'
-                : 'opacity-45 cursor-not-allowed'
+                ? 'pixel-btn-secondary cursor-pointer'
+                : 'pixel-btn-disabled'
             }`}
           >
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -368,7 +368,7 @@ export function LessonContentView({
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="pixel-btn-secondary opacity-55 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold cursor-not-allowed"
+                className="pixel-btn-disabled inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold"
               >
                 <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>บทเรียนถัดไป (ล็อก)</span>

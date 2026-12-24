@@ -29,11 +29,11 @@ export function MonsterEncounterModal({
       role="dialog"
       aria-modal="true"
       aria-label="เลือกพื้นที่ต่อสู้กับมอนสเตอร์"
-      className="fixed inset-0 z-50 bg-[#070914]/82 flex items-center justify-center p-3 sm:p-6 safe-inset-hud"
+      className="fixed inset-0 z-50 bg-[#070914]/82 flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
     >
-      <div className="pixel-frame-gold max-w-3xl w-full bg-[#12162F] p-4 sm:p-5 space-y-3.5 max-h-[90dvh] overflow-y-auto modal-scroll-safe">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#252D57]">
+      <div className="pixel-modal-enter pixel-frame-gold max-w-3xl w-full bg-[#12162F] flex flex-col overflow-hidden max-h-[calc(100dvh-16px)] shadow-2xl">
+        {/* Pinned Header */}
+        <header className="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 sm:px-5 sm:py-3.5 border-b-2 border-[#252D57] bg-[#161B36]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 bg-[#2A1818] border-2 border-[#FB7185] flex items-center justify-center shrink-0">
               <Swords className="w-5 h-5 text-[#FB7185]" />
@@ -52,13 +52,14 @@ export function MonsterEncounterModal({
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่างเลือกมอนสเตอร์"
-            className="pixel-btn-secondary w-10 h-10 inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="pixel-btn-secondary w-11 h-11 inline-flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4 text-white" />
           </button>
-        </div>
+        </header>
 
-        {/* Monster List Grid */}
+        {/* Scrollable Monster List Grid */}
+        <div className="flex-1 min-h-0 overflow-y-auto modal-scroll-safe p-3.5 sm:p-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {MONSTERS.map((monster) => {
             const defeated = combatSave.defeatedCountsByMonsterId[monster.id] ?? 0;
@@ -72,7 +73,9 @@ export function MonsterEncounterModal({
               >
                 <div className="flex items-start gap-3">
                   <div
-                    className="w-14 h-14 bg-[#0D1021] border-2 flex items-center justify-center shrink-0 p-1"
+                    className={`${
+                      monster.difficulty === 'Boss' ? 'w-16 h-16' : 'w-14 h-14'
+                    } bg-[#0D1021] border-2 flex items-center justify-center shrink-0 p-1`}
                     style={{borderColor: monster.accentHex}}
                   >
                     <MonsterPixelSprite
@@ -133,6 +136,7 @@ export function MonsterEncounterModal({
               </article>
             );
           })}
+        </div>
         </div>
       </div>
     </div>

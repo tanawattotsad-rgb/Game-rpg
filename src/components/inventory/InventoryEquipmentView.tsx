@@ -588,10 +588,10 @@ export function InventoryEquipmentView({
               key={tab.id}
               type="button"
               onClick={() => setMobilePanelTab(tab.id)}
-              className={`flex-1 px-3 py-2.5 min-h-[44px] text-xs font-bold cursor-pointer ${
+              className={`pixel-tab flex-1 px-3 py-2.5 min-h-[44px] text-xs font-bold cursor-pointer ${
                 mobilePanelTab === tab.id
-                  ? 'pixel-btn-primary'
-                  : 'pixel-btn-secondary'
+                  ? 'pixel-tab-active'
+                  : 'pixel-tab-idle'
               }`}
             >
               {tab.label}

@@ -189,7 +189,7 @@ export function QuizSessionView({
         className="max-w-3xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-6xl mx-auto space-y-4 sm:space-y-5"
       >
         <div
-          className={`${
+          className={`pixel-panel-enter ${
             passed ? 'pixel-frame-emerald' : 'pixel-frame-gold'
           } p-4 sm:p-6 bg-[#12162F] space-y-4 sm:space-y-5`}
         >
@@ -350,7 +350,7 @@ export function QuizSessionView({
   return (
     <section
       aria-label={`แบบทดสอบ ${quiz.titleThai}`}
-      className="max-w-3xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-6xl mx-auto space-y-3.5 sm:space-y-4"
+      className="pixel-panel-enter max-w-3xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-6xl mx-auto space-y-3.5 sm:space-y-4"
     >
       {/* Quiz Top Bar & Progress */}
       <div className="pixel-frame-gold p-3.5 sm:p-5 bg-[#12162F] space-y-2.5 sm:space-y-3">
@@ -495,8 +495,8 @@ export function QuizSessionView({
                   disabled={isCurrentSubmitted}
                   onClick={() => handleSelectChoice(idx)}
                   aria-pressed={isSelected}
-                  className={`w-full text-left px-3.5 sm:px-4 py-3 min-h-[48px] flex items-center justify-between gap-3 transition-colors ${cardStyle} ${
-                    isCurrentSubmitted ? 'cursor-default' : 'cursor-pointer'
+                  className={`w-full text-left px-3.5 sm:px-4 py-3 min-h-[48px] flex items-center justify-between gap-3 transition-[border-color,background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-[#F5B82E] focus-visible:outline-offset-2 ${cardStyle} ${
+                    isCurrentSubmitted ? 'cursor-default' : 'cursor-pointer active:scale-[0.99]'
                   }`}
                 >
                   <div className="flex items-start gap-3 min-w-0">
@@ -535,7 +535,7 @@ export function QuizSessionView({
                 className={`${
                   selectedChoiceIndex !== null
                     ? 'pixel-btn-primary cursor-pointer'
-                    : 'pixel-btn-secondary opacity-50 cursor-not-allowed'
+                    : 'pixel-btn-disabled'
                 } w-full sm:w-auto px-6 py-3 min-h-[48px] text-sm font-bold`}
               >
                 ยืนยันคำตอบ

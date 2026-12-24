@@ -753,7 +753,7 @@
 }
 
 .reward-pop-in {
-  animation: rewardPopIn 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: rewardPopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rare-item-shimmer {
@@ -761,11 +761,238 @@
 }
 
 .level-up-burst {
-  animation: levelUpBurst 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: levelUpBurst 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .boss-warn-pulse {
   animation: bossWarnPulse 520ms ease-in-out infinite;
+}
+
+@keyframes bossDangerZonePulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.03);
+  }
+}
+
+.boss-danger-zone-ring {
+  animation: bossDangerZonePulse 340ms ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bossArenaShake {
+  0% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 3px, 0); }
+  50% { transform: translate3d(4px, -2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.boss-arena-shake {
+  animation: bossArenaShake 180ms ease-out 1;
+}
+
+@keyframes levelUpToastEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+}
+
+.level-up-toast-enter {
+  animation: levelUpToastEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boss-warn-pulse,
+  .boss-danger-zone-ring,
+  .boss-arena-shake,
+  .level-up-toast-enter {
+    animation: none !important;
+  }
+}
+
+/* Phase 4.12B: Unified Royal Navy & Gold UI System (120-180ms, Performance-Safe) */
+@keyframes pixelModalEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pixelPanelEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pixelRarityPop {
+  0% {
+    transform: scale(0.98);
+  }
+  55% {
+    transform: scale(1.015);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pixel-modal-enter {
+  animation: pixelModalEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.pixel-panel-enter {
+  animation: pixelPanelEnter 140ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.pixel-btn-emerald {
+  background-color: #10b981;
+  color: #071b14;
+  border: 3px solid #6ee7b7;
+  box-shadow:
+    inset -3px -3px 0 0 #047857,
+    inset 3px 3px 0 0 #a7f3d0,
+    0 4px 0 0 #064e3b;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
+}
+
+.pixel-btn-emerald:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset -3px -3px 0 0 #047857,
+    inset 3px 3px 0 0 #a7f3d0,
+    0 1px 0 0 #064e3b;
+}
+
+.pixel-btn-danger {
+  background-color: #be123c;
+  color: #fff1f2;
+  border: 3px solid #fda4af;
+  box-shadow:
+    inset -3px -3px 0 0 #881337,
+    inset 3px 3px 0 0 #fb7185,
+    0 4px 0 0 #4c0519;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
+}
+
+.pixel-btn-danger:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset -3px -3px 0 0 #881337,
+    inset 3px 3px 0 0 #fb7185,
+    0 1px 0 0 #4c0519;
+}
+
+.pixel-btn-disabled {
+  background-color: #1a2040;
+  color: #7d89b8;
+  border: 3px solid #2b3463;
+  box-shadow: inset 0 0 0 2px #10142a;
+}
+
+.pixel-tab {
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.pixel-tab:active {
+  transform: translateY(2px);
+}
+
+.pixel-tab-active {
+  background-color: #f5b82e;
+  color: #0d1021;
+  border: 2px solid #ffe48f;
+  box-shadow:
+    inset -2px -2px 0 0 #c9830a,
+    inset 2px 2px 0 0 #fff0b8,
+    0 2px 0 0 #6e4504;
+}
+
+.pixel-tab-idle {
+  background-color: #141935;
+  color: #c8d0f0;
+  border: 2px solid #354073;
+}
+
+@media (hover: hover) {
+  .pixel-btn-emerald:hover {
+    background-color: #34d399;
+  }
+
+  .pixel-btn-danger:hover {
+    background-color: #e11d48;
+  }
+
+  .pixel-tab-idle:hover {
+    background-color: #1f274d;
+    border-color: #f5b82e;
+    color: #ffffff;
+  }
+}
+
+/* Tiered Rarity Card Frames (Lightweight static glow + selection pop, zero heavy list loops) */
+.rarity-card-common {
+  background-color: #141935;
+  border-color: #3c4678;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, background-color 140ms ease;
+}
+
+.rarity-card-uncommon {
+  background-color: #11222c;
+  border-color: #2ee59d;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, background-color 140ms ease;
+}
+
+.rarity-card-rare {
+  background-color: #12203f;
+  border-color: #38bdf8;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25), 0 0 8px rgba(56, 189, 248, 0.16);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, background-color 140ms ease;
+}
+
+.rarity-card-epic {
+  background-color: #1f173b;
+  border-color: #a78bfa;
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.3), 0 0 10px rgba(167, 139, 250, 0.2);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, background-color 140ms ease;
+}
+
+.rarity-card-legendary {
+  background-color: #261e12;
+  border-color: #f5b82e;
+  box-shadow: inset 0 0 0 1px rgba(254, 240, 138, 0.45), 0 0 12px rgba(245, 184, 46, 0.3);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, background-color 140ms ease;
+}
+
+.rarity-card-selected {
+  border-color: #f5b82e !important;
+  box-shadow:
+    inset 0 0 0 2px #0c0f20,
+    0 0 0 2px rgba(245, 184, 46, 0.45),
+    0 3px 0 0 #7a520b;
+  animation: pixelRarityPop 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {

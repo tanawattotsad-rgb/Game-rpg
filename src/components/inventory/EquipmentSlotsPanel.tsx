@@ -16,6 +16,7 @@ import type {
   GameItemDefinition,
   InventoryStackEntry,
 } from '../../types/rpg';
+import {getRarityCardClass} from '../ui/PixelUi';
 import {ItemPixelSprite} from './ItemPixelSprite';
 
 interface EquipmentSlotsPanelProps {
@@ -74,10 +75,14 @@ export function EquipmentSlotsPanel({
           return (
             <div
               key={slot.id}
-              className="p-2.5 sm:p-3 [@media(orientation:landscape)_and_(max-height:560px)]:p-2 bg-[#161B36] border-2 flex flex-col justify-between gap-2"
-              style={{
-                borderColor: rarityStyle ? rarityStyle.borderHex : '#27305F',
-              }}
+              className={`p-2.5 sm:p-3 [@media(orientation:landscape)_and_(max-height:560px)]:p-2 border-2 flex flex-col justify-between gap-2 ${
+                item ? getRarityCardClass(item.rarity) : 'bg-[#141935] border-[#27305F]'
+              }`}
+              style={
+                item && rarityStyle
+                  ? {borderColor: rarityStyle.borderHex}
+                  : undefined
+              }
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
@@ -153,7 +158,7 @@ export function EquipmentSlotsPanel({
                     type="button"
                     onClick={() => onInspectItem(item)}
                     aria-label={`ดูรายละเอียด ${item.nameThai}`}
-                    className="pixel-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] text-xs font-semibold cursor-pointer"
+                    className="pixel-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] text-xs font-semibold cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                     <span>รายละเอียด</span>
@@ -163,7 +168,7 @@ export function EquipmentSlotsPanel({
                     type="button"
                     onClick={() => onUnequipSlot(slot.id)}
                     aria-label={`ถอด ${item.nameThai} ออกจากช่อง ${slot.labelThai}`}
-                    className="pixel-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] text-xs font-bold text-[#FCA5A5] cursor-pointer"
+                    className="pixel-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] text-xs font-bold text-[#FCA5A5] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5 shrink-0" />
                     <span>ถอด (Unequip)</span>
@@ -174,7 +179,7 @@ export function EquipmentSlotsPanel({
                   <button
                     type="button"
                     onClick={() => onSelectEmptySlot(slot.id)}
-                    className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] [@media(orientation:landscape)_and_(max-height:560px)]:min-h-[40px] bg-[#0D1021] hover:bg-[#1A2144] border border-[#313B70] text-[11px] text-[#9AA6D6] hover:text-[#F5B82E] transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 min-h-[44px] bg-[#0D1021] hover:bg-[#1A2144] border-2 border-[#313B70] text-[11px] font-semibold text-[#C8D0F0] hover:border-[#F5B82E] hover:text-[#F5B82E] active:translate-y-[1px] transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>เลือกไอเทมใส่ช่อง {slot.shortLabel}</span>

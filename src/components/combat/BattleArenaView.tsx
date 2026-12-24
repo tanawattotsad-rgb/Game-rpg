@@ -69,6 +69,7 @@ import {ItemPixelSprite} from '../inventory/ItemPixelSprite';
 import {PixelCoinIcon} from '../quest/QuestIconSprite';
 import {
   LevelUpRewardModal,
+  LevelUpToastBanner,
   type LevelUpEventData,
 } from '../quest/RewardCelebrationModal';
 import {TopDownPlayerSprite} from '../world/PixelWorldSprites';
@@ -83,6 +84,7 @@ import {
   type ActiveVfxEffect,
 } from './CombatVfxLayer';
 import {MonsterPixelSprite} from './MonsterPixelSprite';
+import {MonsterVfxCanvas, type MonsterVfxHandle} from './MonsterVfxCanvas';
 
 interface BattleArenaViewProps {
   character: SavedCharacterRecord;
@@ -291,6 +293,9 @@ export function BattleArenaView({
   const [levelUpModalData, setLevelUpModalData] = useState<LevelUpEventData | null>(
     null,
   );
+  const [levelUpBannerData, setLevelUpBannerData] = useState<LevelUpEventData | null>(
+    null,
+  );
   const [battleLog, setBattleLog] = useState<BattleLogEntry[]>(() => [
     {
       id: `log-start-${Date.now()}`,
@@ -326,6 +331,8 @@ export function BattleArenaView({
   const projSeqRef = useRef<number>(0);
   const logSeqRef = useRef<number>(0);
   const pendingTimeoutsRef = useRef<number[]>([]);
+  const [bossShake, setBossShake] = useState(false);
+  const monsterVfxRef = useRef<MonsterVfxHandle | null>(null);
   const lastWalkToggleRef = useRef<number>(0);
   const lastStatePushRef = useRef<number>(0);
 
@@ -470,6 +477,8 @@ export function BattleArenaView({
     setHeroAnim('idle');
     setEnemies(spawned);
     setSelectedTargetId(mainId);
+    monsterVfxRef.current?.clear();
+    setBossShake(false);
     setProjectiles([]);
     setVfxEffects([]);
     setPopups([]);
@@ -478,6 +487,7 @@ export function BattleArenaView({
     setDefenseBuffPercent(0);
     setSummary(null);
     setLevelUpModalData(null);
+    setLevelUpBannerData(null);
     setBattleLog([
       {
         id: `log-start-${Date.now()}`,
@@ -513,8 +523,13 @@ export function BattleArenaView({
       projectilesRef.current = [];
       setProjectiles([]);
 
-      // Mark remaining minions dead when main boss falls
+      // Mark remaining minions dead when main boss falls & trigger dissolve VFX
       if (outcome === 'victory') {
+        for (const en of enemiesRef.current) {
+          if (en.hp > 0 && !en.isMain) {
+            monsterVfxRef.current?.emitDeathDissolve(en.x, en.y, en.monsterId);
+          }
+        }
         enemiesRef.current = enemiesRef.current.map((e) => ({
           ...e,
           hp: 0,
@@ -602,13 +617,27 @@ export function BattleArenaView({
             character.classId,
             nextCombinedXp,
           );
-          setLevelUpModalData({
+          const isBossMonster =
+            monster.difficulty === 'Boss' || monster.id === 'forest_guardian';
+          const levelUpPayload: LevelUpEventData = {
             classId: character.classId,
             previousLevel: prevLevel,
             newLevel: nextProg.level,
             rankTitle: nextProg.rankTitle,
             isMaxLevel: nextProg.isMaxTier,
-          });
+            xpIntoLevel: nextProg.xpIntoLevel,
+            xpNeededForLevel: nextProg.xpNeededForLevel,
+            xpRemainingToNext: nextProg.xpRemainingToNext,
+            totalXp: nextProg.totalXp,
+            source: isBossMonster ? 'boss' : 'monster',
+          };
+          if (isBossMonster) {
+            setLevelUpModalData(levelUpPayload);
+            setLevelUpBannerData(null);
+          } else {
+            setLevelUpBannerData(levelUpPayload);
+            setLevelUpModalData(null);
+          }
         }
       } else if (outcome === 'defeat') {
         onPlayDefeatSound();
@@ -706,6 +735,18 @@ export function BattleArenaView({
         spawnVfx('explosion', updated.x, updated.y, 420);
       } else if (skill.vfxType === 'ice_shard') {
         spawnVfx('frost_burst', updated.x, updated.y, 400);
+      }
+
+      // Phase 4.12C: Monster Hit Sparks & Death Pixel Dissolve + Loot Burst
+      if (nextHp <= 0) {
+        monsterVfxRef.current?.emitDeathDissolve(updated.x, updated.y, updated.monsterId);
+      } else {
+        monsterVfxRef.current?.emitHit(
+          updated.x,
+          updated.y,
+          dmgRes.isCritical,
+          updated.monsterId,
+        );
       }
 
       appendLog(
@@ -1075,6 +1116,22 @@ export function BattleArenaView({
             heroHpRef.current = nextHp;
             setHeroHp(nextHp);
             heroHitTaken = true;
+            const isHeavyBossStrike =
+              ai.enemy.isMain &&
+              ai.enemy.monsterId === 'forest_guardian' &&
+              ai.enemy.activePattern.powerMultiplier >= 1.3;
+            monsterVfxRef.current?.emitAttack(
+              ai.enemy.x,
+              ai.enemy.y,
+              heroPosRef.current.x,
+              heroPosRef.current.y,
+              ai.enemy.monsterId,
+              isHeavyBossStrike,
+            );
+            if (isHeavyBossStrike) {
+              setBossShake(true);
+              scheduleTimeout(() => setBossShake(false), 190);
+            }
             spawnPopup(
               heroPosRef.current.x,
               heroPosRef.current.y - 1.0,
@@ -1126,6 +1183,7 @@ export function BattleArenaView({
     monster.attackPatterns,
     monster.id,
     onPlayHitSound,
+    scheduleTimeout,
     spawnPopup,
     triggerHeroAnim,
   ]);
@@ -1278,6 +1336,8 @@ export function BattleArenaView({
     setHeroPos(heroPosRef.current);
     setEnemies(spawned);
     setSelectedTargetId(mainId);
+    monsterVfxRef.current?.clear();
+    setBossShake(false);
     setProjectiles([]);
     setVfxEffects([]);
     setPopups([]);
@@ -1286,6 +1346,7 @@ export function BattleArenaView({
     setDefenseBuffPercent(0);
     setSummary(null);
     setLevelUpModalData(null);
+    setLevelUpBannerData(null);
   };
 
   const potionItems = useMemo(() => {
@@ -1389,7 +1450,7 @@ export function BattleArenaView({
       <div
         className={`relative flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${getZoneBackdropClass(
           monster.id,
-        )} border-x-2 border-b-2 border-[#2C3668]`}
+        )} ${bossShake ? 'boss-arena-shake' : ''} border-x-2 border-b-2 border-[#2C3668]`}
       >
         {/* Subtle Pixel Ground Tile Grid Texture */}
         <div
@@ -1522,85 +1583,121 @@ export function BattleArenaView({
 
         {/* Arena Entities Layer: Enemies */}
         {enemies.map((en) => {
-          const isSelected = en.id === selectedTargetId && en.hp > 0;
-          const isHit = nowMs < en.hitFlashUntilMs;
-          const isBossSize = en.isMain && en.monsterId === 'forest_guardian';
-          return (
-            <button
-              key={en.id}
-              type="button"
-              disabled={en.hp <= 0}
-              onClick={() => {
-                if (en.hp <= 0) return;
-                selectedTargetIdRef.current = en.id;
-                setSelectedTargetId(en.id);
-                onPlayClick();
-              }}
-              aria-label={`เลือกเป้าหมาย ${en.nameThai}`}
-              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer disabled:cursor-default focus:outline-none z-10"
-              style={{
-                left: `${(en.x / ARENA_WIDTH) * 100}%`,
-                top: `${(en.y / ARENA_HEIGHT) * 100}%`,
-                zIndex: Math.round(en.y * 10),
-              }}
-            >
-              {/* Overhead Mini HP Bar */}
-              {en.hp > 0 && (
-                <div className="mb-1 flex flex-col items-center gap-0.5 pointer-events-none">
-                  {en.statusType && (
-                    <span className="font-pixel text-[7px] px-1 bg-[#0C2D48]/95 border border-[#7DD3FC] text-[#E0F2FE]">
-                      {en.statusType === 'freeze' ? 'FREEZE' : 'SLOW'}
-                    </span>
-                  )}
-                  <div className="w-11 sm:w-14 h-1.5 bg-[#060914] border border-[#323C6B] p-[0.5px]">
-                    <div
-                      className="h-full bg-[#FB7185] transition-[width] duration-150"
-                      style={{
-                        width: `${Math.max(0, Math.min(100, (en.hp / en.maxHp) * 100))}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Target Lock Ring */}
-              {isSelected && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0 w-14 h-5 sm:w-16 sm:h-6 rounded-full border-2 border-[#F5B82E] bg-[#F5B82E]/15 pointer-events-none"
-                />
-              )}
-
-              {/* Telegraph Danger Ring */}
-              {en.phase === 'telegraph' && en.hp > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0 w-20 h-8 rounded-full border-2 border-[#EF4444] bg-[#EF4444]/18 pointer-events-none"
-                />
-              )}
-
-              <div className={isBossSize ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-12 h-12 sm:w-16 sm:h-16'}>
-                <MonsterPixelSprite
-                  monsterId={en.monsterId}
-                  className="w-full h-full"
-                  isTelegraphing={en.phase === 'telegraph' && en.hp > 0}
-                  isHit={isHit}
-                  isDefeated={en.hp <= 0}
-                  animState={
-                    en.hp <= 0
-                      ? 'dead'
-                      : isHit
-                        ? 'hit'
+              const isSelected = en.id === selectedTargetId && en.hp > 0;
+              const isHit = nowMs < en.hitFlashUntilMs;
+              const isAttacking = nowMs < en.attackAnimUntilMs;
+              const isTelegraphing = en.phase === 'telegraph' && en.hp > 0;
+              const isBossSize = en.isMain && en.monsterId === 'forest_guardian';
+              const telegraphDur = Math.max(1, en.phaseEndMs - en.phaseStartMs);
+              const telegraphProgress = isTelegraphing
+                ? Math.max(0, Math.min(1, (nowMs - en.phaseStartMs) / telegraphDur))
+                : 0;
+              const spriteSizeClass = isBossSize
+                ? 'w-24 h-24 sm:w-28 sm:h-28'
+                : en.monsterId === 'wolf'
+                  ? 'w-16 h-14 sm:w-20 sm:h-16'
+                  : en.monsterId === 'skeleton'
+                    ? 'w-14 h-16 sm:w-16 sm:h-20'
+                    : 'w-14 h-14 sm:w-16 sm:h-16';
+              const resolvedAnimState =
+                en.hp <= 0
+                  ? 'dead'
+                  : isHit
+                    ? 'hit'
+                    : isTelegraphing
+                      ? 'telegraph'
+                      : isAttacking
+                        ? 'attack'
                         : en.phase === 'walk'
                           ? 'walk'
-                          : 'idle'
-                  }
-                  facing={en.facing}
-                  statusEffect={en.statusType}
-                />
-              </div>
-            </button>
-          );
+                          : 'idle';
+              return (
+                <button
+                  key={en.id}
+                  type="button"
+                  disabled={en.hp <= 0}
+                  onClick={() => {
+                    if (en.hp <= 0) return;
+                    selectedTargetIdRef.current = en.id;
+                    setSelectedTargetId(en.id);
+                    onPlayClick();
+                  }}
+                  aria-label={`เลือกเป้าหมาย ${en.nameThai}`}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer disabled:cursor-default focus:outline-none z-10"
+                  style={{
+                    left: `${(en.x / ARENA_WIDTH) * 100}%`,
+                    top: `${(en.y / ARENA_HEIGHT) * 100}%`,
+                    zIndex: Math.round(en.y * 10),
+                  }}
+                >
+                  {/* Overhead Mini HP Bar */}
+                  {en.hp > 0 && (
+                    <div className="mb-1 flex flex-col items-center gap-0.5 pointer-events-none">
+                      {en.statusType && (
+                        <span className="font-pixel text-[7px] px-1 bg-[#0C2D48]/95 border border-[#7DD3FC] text-[#E0F2FE]">
+                          {en.statusType === 'freeze' ? 'FREEZE' : 'SLOW'}
+                        </span>
+                      )}
+                      <div className={`${isBossSize ? 'w-18 sm:w-22 h-2' : 'w-11 sm:w-14 h-1.5'} bg-[#060914] border border-[#323C6B] p-[0.5px]`}>
+                        <div
+                          className="h-full bg-[#FB7185] transition-[width] duration-150"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (en.hp / en.maxHp) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Target Lock Ring */}
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute bottom-0 ${
+                        isBossSize ? 'w-24 h-8 sm:w-28 sm:h-9' : 'w-14 h-5 sm:w-16 sm:h-6'
+                      } rounded-full border-2 border-[#F5B82E] bg-[#F5B82E]/15 pointer-events-none`}
+                    />
+                  )}
+
+                  {/* Ground Danger Zone Telegraph (Enhanced for Forest Guardian Boss) */}
+                  {isTelegraphing && (
+                    isBossSize ? (
+                      <div
+                        aria-hidden="true"
+                        className="boss-danger-zone-ring absolute -bottom-3 w-36 h-16 sm:w-44 sm:h-20 rounded-full border-2 border-[#EF4444] bg-[#EF4444]/18 pointer-events-none flex items-center justify-center overflow-hidden"
+                      >
+                        <div
+                          className="rounded-full bg-[#EF4444]/40 border border-[#F5B82E]"
+                          style={{
+                            width: `${Math.round(25 + telegraphProgress * 75)}%`,
+                            height: `${Math.round(25 + telegraphProgress * 75)}%`,
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 w-20 h-8 rounded-full border-2 border-[#EF4444] bg-[#EF4444]/18 pointer-events-none"
+                      />
+                    )
+                  )}
+
+                  <div className={`relative ${spriteSizeClass}`}>
+                    <MonsterPixelSprite
+                      monsterId={en.monsterId}
+                      className="w-full h-full"
+                      isTelegraphing={isTelegraphing}
+                      isHit={isHit}
+                      isDefeated={en.hp <= 0}
+                      animState={resolvedAnimState}
+                      facing={en.facing}
+                      statusEffect={en.statusType}
+                      frameElapsedMs={nowMs}
+                      telegraphProgress={telegraphProgress}
+                    />
+                  </div>
+                </button>
+              );
         })}
 
         {/* Arena Entities Layer: Player Hero */}
@@ -1640,6 +1737,9 @@ export function BattleArenaView({
 
         {/* Active Projectiles & Skill VFX Layer */}
         <CombatVfxLayer projectiles={projectiles} effects={vfxEffects} />
+
+        {/* Phase 4.12C: Balanced Monster VFX & Death Pixel Dissolve Canvas */}
+        <MonsterVfxCanvas ref={monsterVfxRef} />
 
         {/* Floating Damage, Critical, Status, Heal & Miss Popups */}
         <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
@@ -2055,7 +2155,7 @@ export function BattleArenaView({
           </div>
         </div>
       )}
-      {/* Level Up Reward Modal (shown cleanly above victory summary) */}
+      {/* Level Up Reward Modal (Boss victories, shown cleanly above victory summary) */}
       {levelUpModalData && (
         <LevelUpRewardModal
           data={levelUpModalData}
@@ -2063,6 +2163,13 @@ export function BattleArenaView({
             onPlayClick();
             setLevelUpModalData(null);
           }}
+        />
+      )}
+      {/* Lightweight Level Up Banner (Normal monster victories) */}
+      {levelUpBannerData && (
+        <LevelUpToastBanner
+          data={levelUpBannerData}
+          onDismiss={() => setLevelUpBannerData(null)}
         />
       )}
     </section>

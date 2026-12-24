@@ -222,13 +222,19 @@ export function ItemDetailModal({
       aria-labelledby="item-detail-title"
       className={
         isModalOverlay
-          ? 'w-full max-w-xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[92dvh] overflow-y-auto modal-scroll-safe pixel-frame bg-[#12162F] p-4 sm:p-5 [@media(orientation:landscape)_and_(max-height:560px)]:p-3.5 space-y-3.5 shadow-2xl border-2'
-          : 'pixel-frame bg-[#12162F] p-3.5 sm:p-4 space-y-3 border-2'
+          ? 'pixel-modal-enter w-full max-w-xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[calc(100dvh-16px)] sm:max-h-[90dvh] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl border-2'
+          : 'pixel-panel-enter pixel-frame bg-[#12162F] p-3.5 sm:p-4 space-y-3 border-2'
       }
       style={{borderColor: rarity.borderHex}}
     >
       {/* Header: Sprite, Name, Type, Required Level, Rarity, Quantity */}
-      <div className="flex items-start justify-between gap-2.5 pb-2.5 border-b border-[#252D57]">
+      <div
+        className={`flex items-start justify-between gap-2.5 border-b border-[#252D57] ${
+          isModalOverlay
+            ? 'shrink-0 px-3 py-2 sm:px-5 sm:py-3 bg-[#161B36]'
+            : 'pb-2.5'
+        }`}
+      >
         <div className="flex items-center gap-3 min-w-0">
           <div
             className="relative w-13 h-13 sm:w-14 sm:h-14 bg-[#0D1021] border-2 flex items-center justify-center shrink-0"
@@ -307,11 +313,11 @@ export function ItemDetailModal({
         </button>
       </div>
 
-      {/* Content Layout: 2-column only in modal overlay; clean single-column flow in docked side panel */}
+      {/* Content Layout: scrollable body inside modal overlay; clean single-column flow in docked side panel */}
       <div
         className={
           isModalOverlay
-            ? 'grid grid-cols-1 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-12 gap-3.5 items-start'
+            ? 'flex-1 min-h-0 overflow-y-auto modal-scroll-safe p-3 sm:p-4 [@media(orientation:landscape)_and_(max-height:560px)]:p-2.5 grid grid-cols-1 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-12 gap-3 items-start'
             : 'space-y-3'
         }
       >
@@ -657,7 +663,7 @@ export function ItemDetailModal({
                   className={`${
                     quantity > 0 && !hpAlreadyFull && !mpAlreadyFull
                       ? 'pixel-btn-primary cursor-pointer'
-                      : 'bg-[#1A2040] text-[#6471A8] border-2 border-[#2B3463] cursor-not-allowed'
+                      : 'pixel-btn-disabled cursor-not-allowed'
                   } px-5 py-2.5 min-h-[44px] text-xs font-bold`}
                 >
                   ใช้งานไอเทม (Use)
@@ -675,7 +681,7 @@ export function ItemDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="item-detail-title"
-        className="fixed inset-0 z-50 bg-[#070914]/78 backdrop-blur-[1px] flex items-center justify-center safe-inset-hud"
+        className="fixed inset-0 z-50 bg-[#060812]/82 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
       >
         {cardContent}
       </div>

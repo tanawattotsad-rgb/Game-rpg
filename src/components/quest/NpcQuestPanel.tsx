@@ -185,7 +185,7 @@ export function NpcQuestPanel({
                     <button
                       type="button"
                       onClick={() => onAcceptQuest(quest.id)}
-                      className="pixel-btn-primary px-3 py-2 min-h-[40px] w-full sm:w-auto text-xs font-bold cursor-pointer"
+                      className="pixel-btn-primary px-3.5 py-2 min-h-[44px] w-full sm:w-auto text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
                       รับภารกิจ
                     </button>
@@ -201,15 +201,17 @@ export function NpcQuestPanel({
                     <button
                       type="button"
                       onClick={() => onClaimReward(quest.id)}
-                      className="pixel-btn-primary px-3 py-2 min-h-[40px] w-full sm:w-auto text-xs font-bold cursor-pointer"
+                      className="pixel-btn-primary inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[44px] w-full sm:w-auto text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
-                      รับรางวัล!
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>CLAIM REWARD</span>
                     </button>
                   )}
 
                   {status === 'claimed' && (
-                    <span className="px-3 py-1.5 bg-[#1D1838] border border-[#7C3AED] font-pixel text-[10px] text-[#DDD6FE] text-center w-full sm:w-auto">
-                      รับรางวัลแล้ว
+                    <span className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[44px] bg-[#1D1838] border border-[#7C3AED] font-pixel text-[10px] text-[#DDD6FE] text-center w-full sm:w-auto whitespace-nowrap">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                      <span>ได้รับรางวัลเรียบร้อย</span>
                     </span>
                   )}
                 </div>

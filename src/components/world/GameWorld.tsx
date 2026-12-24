@@ -966,6 +966,11 @@ export function GameWorld({
         newLevel: nextEff.base.level,
         rankTitle: nextEff.base.rankTitle,
         isMaxLevel: nextEff.base.isMaxTier,
+        xpIntoLevel: nextEff.base.xpIntoLevel,
+        xpNeededForLevel: nextEff.base.xpNeededForLevel,
+        xpRemainingToNext: nextEff.base.xpRemainingToNext,
+        totalXp: nextEff.base.totalXp,
+        source: 'quest',
       });
     } else {
       spawnWorldPopup(`+${res.xpEarned} EXP · +${res.goldEarned}G`, 'gold');
@@ -1099,6 +1104,11 @@ export function GameWorld({
         newLevel: nextEff.base.level,
         rankTitle: nextEff.base.rankTitle,
         isMaxLevel: nextEff.base.isMaxTier,
+        xpIntoLevel: nextEff.base.xpIntoLevel,
+        xpNeededForLevel: nextEff.base.xpNeededForLevel,
+        xpRemainingToNext: nextEff.base.xpRemainingToNext,
+        totalXp: nextEff.base.totalXp,
+        source: 'quest',
       });
     } else {
       spawnWorldPopup(`+${totalXpEarned} EXP · +${totalGoldEarned}G`, 'gold');
@@ -1158,8 +1168,13 @@ export function GameWorld({
                     <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[68px] sm:max-w-[140px]">
                       {character.callsign}
                     </span>
-                    <span className="font-pixel text-[9px] sm:text-[10px] text-[#F5B82E] tabular-nums shrink-0">
-                      LV.{progression.level}
+                    <span className="font-pixel text-[9px] sm:text-[10px] text-[#F5B82E] inline-flex items-center gap-1 tabular-nums shrink-0">
+                      <span>LV.{progression.level}</span>
+                      {progression.isMaxTier && (
+                        <span className="px-1 py-[1px] text-[7.5px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                          MAX
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] text-[#9AA6D6]">
@@ -1174,7 +1189,7 @@ export function GameWorld({
               </div>
 
               {/* Center: Compact Color-Coded HP / MP / EXP Bars */}
-              <div className="flex-1 min-w-[145px] max-w-[440px] grid grid-cols-3 gap-1.5 sm:gap-2.5">
+              <div className="flex-1 min-w-[160px] max-w-[460px] grid grid-cols-[minmax(0,0.88fr)_minmax(0,0.88fr)_minmax(0,1.28fr)] gap-1.5 sm:gap-2.5">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center justify-between gap-0.5 text-[8.5px] sm:text-[9.5px] font-pixel leading-none whitespace-nowrap">
                     <span className="text-[#EF4444] shrink-0">HP</span>
@@ -1206,15 +1221,17 @@ export function GameWorld({
                 </div>
 
                 <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center justify-between gap-0.5 text-[8.5px] sm:text-[9.5px] font-pixel leading-none whitespace-nowrap">
+                  <div className="flex items-center justify-between gap-1 text-[8px] sm:text-[9px] font-pixel leading-none whitespace-nowrap">
                     <span className="text-[#F5B82E] shrink-0">EXP</span>
                     <span className="text-[#FDE68A] tabular-nums truncate">
-                      {progression.isMaxTier ? 'MAX' : `${progression.progressPercent}%`}
+                      {progression.isMaxTier
+                        ? 'MAX'
+                        : `${progression.progressPercent}% (${progression.xpIntoLevel}/${progression.xpNeededForLevel})`}
                     </span>
                   </div>
                   <div className="h-2 sm:h-2.5 bg-[#080B18] border border-[#3C4678] p-[1px]">
                     <div
-                      className="h-full bg-[#F5B82E] transition-all duration-200"
+                      className="h-full bg-[#F5B82E] transition-[width] duration-300 ease-out"
                       style={{width: `${progression.progressPercent}%`}}
                     />
                   </div>

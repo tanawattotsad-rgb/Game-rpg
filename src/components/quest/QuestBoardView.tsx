@@ -305,6 +305,11 @@ export function QuestBoardView({
         newLevel: nextProg.level,
         rankTitle: nextProg.rankTitle,
         isMaxLevel: nextProg.isMaxTier,
+        xpIntoLevel: nextProg.xpIntoLevel,
+        xpNeededForLevel: nextProg.xpNeededForLevel,
+        xpRemainingToNext: nextProg.xpRemainingToNext,
+        totalXp: nextProg.totalXp,
+        source: 'quest',
       });
     }
 
@@ -438,6 +443,11 @@ export function QuestBoardView({
         newLevel: nextProg.level,
         rankTitle: nextProg.rankTitle,
         isMaxLevel: nextProg.isMaxTier,
+        xpIntoLevel: nextProg.xpIntoLevel,
+        xpNeededForLevel: nextProg.xpNeededForLevel,
+        xpRemainingToNext: nextProg.xpRemainingToNext,
+        totalXp: nextProg.totalXp,
+        source: 'quest',
       });
     }
 
@@ -541,8 +551,13 @@ export function QuestBoardView({
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-pixel text-xs text-[#F5B82E] tabular-nums">
-                    LV.{progression.level}
+                  <span className="font-pixel text-xs text-[#F5B82E] inline-flex items-center gap-1 tabular-nums">
+                    <span>LV.{progression.level}</span>
+                    {progression.isMaxTier && (
+                      <span className="px-1 py-[1px] text-[9px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                        MAX
+                      </span>
+                    )}
                   </span>
                   <span className="text-xs text-[#9AA6D6]">({progression.rankTitle})</span>
                 </div>
@@ -649,8 +664,8 @@ export function QuestBoardView({
               onPlayClick();
               setActiveTab('board');
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
-              activeTab === 'board' ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+            className={`pixel-tab inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
+              activeTab === 'board' ? 'pixel-tab-active' : 'pixel-tab-idle'
             }`}
           >
             <ScrollText className="w-4 h-4 shrink-0" />
@@ -663,8 +678,8 @@ export function QuestBoardView({
               onPlayClick();
               setActiveTab('history');
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
-              activeTab === 'history' ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+            className={`pixel-tab inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
+              activeTab === 'history' ? 'pixel-tab-active' : 'pixel-tab-idle'
             }`}
           >
             <History className="w-4 h-4 shrink-0" />
@@ -677,8 +692,8 @@ export function QuestBoardView({
               onPlayClick();
               setActiveTab('inventory');
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
-              activeTab === 'inventory' ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+            className={`pixel-tab inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
+              activeTab === 'inventory' ? 'pixel-tab-active' : 'pixel-tab-idle'
             }`}
           >
             <Backpack className="w-4 h-4 shrink-0" />
@@ -699,7 +714,7 @@ export function QuestBoardView({
 
         {/* TAB 1: QUEST BOARD */}
         {activeTab === 'board' && (
-          <div className="space-y-4">
+          <div className="pixel-panel-enter space-y-4">
             {/* Filters */}
             <div className="pixel-frame p-3.5 bg-[#141935] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -719,10 +734,10 @@ export function QuestBoardView({
                     key={item.id}
                     type="button"
                     onClick={() => setTypeFilter(item.id)}
-                    className={`px-3 py-2 min-h-[44px] text-xs border cursor-pointer ${
+                    className={`pixel-tab px-3 py-2 min-h-[44px] text-xs cursor-pointer ${
                       typeFilter === item.id
-                        ? 'bg-[#1F274D] border-[#F5B82E] text-[#F5B82E] font-bold'
-                        : 'bg-[#0D1021] border-[#27305F] text-[#C8D0F0]'
+                        ? 'pixel-tab-active font-bold'
+                        : 'pixel-tab-idle'
                     }`}
                   >
                     {item.label}
@@ -747,10 +762,10 @@ export function QuestBoardView({
                     key={item.id}
                     type="button"
                     onClick={() => setStatusFilter(item.id)}
-                    className={`px-3 py-2 min-h-[44px] text-xs border cursor-pointer ${
+                    className={`pixel-tab px-3 py-2 min-h-[44px] text-xs cursor-pointer ${
                       statusFilter === item.id
-                        ? 'bg-[#1F274D] border-[#2EE59D] text-[#2EE59D] font-bold'
-                        : 'bg-[#0D1021] border-[#27305F] text-[#C8D0F0]'
+                        ? 'pixel-tab-active !border-[#2EE59D] !text-[#2EE59D] font-bold'
+                        : 'pixel-tab-idle'
                     }`}
                   >
                     {item.label}
@@ -929,7 +944,7 @@ export function QuestBoardView({
 
         {/* TAB 2: QUEST HISTORY */}
         {activeTab === 'history' && (
-          <div className="pixel-frame p-4 sm:p-5 bg-[#12162F] space-y-3">
+          <div className="pixel-panel-enter pixel-frame p-4 sm:p-5 bg-[#12162F] space-y-3">
             <h2 className="font-pixel text-sm sm:text-base text-[#F5B82E]">
               ประวัติการส่งภารกิจและรับรางวัล
             </h2>
@@ -970,7 +985,7 @@ export function QuestBoardView({
 
         {/* TAB 3: INVENTORY */}
         {activeTab === 'inventory' && (
-          <div className="pixel-frame p-4 sm:p-5 bg-[#12162F] space-y-3">
+          <div className="pixel-panel-enter pixel-frame p-4 sm:p-5 bg-[#12162F] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-pixel text-sm sm:text-base text-[#F5B82E]">
                 กระเป๋าไอเทมรางวัล (Quest Inventory)

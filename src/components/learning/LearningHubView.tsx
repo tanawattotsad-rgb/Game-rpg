@@ -19,17 +19,26 @@ import type {
   SubjectDefinition,
   SubjectId,
 } from '../../types/rpg';
-import {computeCharacterProgression} from '../../utils/characterProgression';
+import {
+  computeCharacterProgression,
+  computeEffectiveCharacterStats,
+} from '../../utils/characterProgression';
 import {
   computeCombinedCharacterXp,
   loadCombatSaveState,
+  loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
   loadQuizSaveState,
   loadWorldSaveState,
   recordQuizAttemptAndSave,
   saveLearningProgress,
+  saveWorldSaveState,
 } from '../../utils/storage';
+import {
+  LevelUpToastBanner,
+  type LevelUpEventData,
+} from '../quest/RewardCelebrationModal';
 import {LearningHubHeader} from './LearningHubHeader';
 import {LessonContentView} from './LessonContentView';
 import {LessonListView} from './LessonListView';
@@ -66,6 +75,9 @@ export function LearningHubView({
   const [subView, setSubView] = useState<LearningSubView>('hub');
   const [activeSubjectId, setActiveSubjectId] = useState<SubjectId | null>(null);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [levelUpBannerData, setLevelUpBannerData] = useState<LevelUpEventData | null>(
+    null,
+  );
 
   useEffect(() => {
     setLearningProgress(loadLearningProgress(character));
@@ -199,6 +211,7 @@ export function LearningHubView({
       };
     }
 
+    const prevLevel = progression.level;
     const result = recordQuizAttemptAndSave(
       character,
       quizSave,
@@ -214,6 +227,39 @@ export function LearningHubView({
       questXp: questSave.totalQuestXpEarned,
       combatXp: combatSave.totalCombatXpEarned,
     });
+    const nextProg = computeCharacterProgression(character.classId, updatedTotalXp);
+
+    if (result.xpEarnedThisAttempt > 0 && nextProg.level > prevLevel) {
+      const invSave = loadInventorySaveState(character, updatedTotalXp);
+      const nextEff = computeEffectiveCharacterStats(
+        character.classId,
+        updatedTotalXp,
+        invSave.equipped,
+        invSave.items,
+      );
+      saveWorldSaveState({
+        ...worldSave,
+        level: nextEff.base.level,
+        maxHp: nextEff.totals.maxHp,
+        maxMp: nextEff.totals.maxMp,
+        hp: nextEff.totals.maxHp,
+        mp: nextEff.totals.maxMp,
+        saveMode: 'auto',
+      });
+      onPlaySuccess?.();
+      setLevelUpBannerData({
+        classId: character.classId,
+        previousLevel: prevLevel,
+        newLevel: nextProg.level,
+        rankTitle: nextProg.rankTitle,
+        isMaxLevel: nextProg.isMaxTier,
+        xpIntoLevel: nextProg.xpIntoLevel,
+        xpNeededForLevel: nextProg.xpNeededForLevel,
+        xpRemainingToNext: nextProg.xpRemainingToNext,
+        totalXp: nextProg.totalXp,
+        source: 'academy',
+      });
+    }
 
     return {
       xpEarnedThisAttempt: result.xpEarnedThisAttempt,
@@ -405,6 +451,12 @@ export function LearningHubView({
           />
         )}
       </div>
+      {levelUpBannerData && (
+        <LevelUpToastBanner
+          data={levelUpBannerData}
+          onDismiss={() => setLevelUpBannerData(null)}
+        />
+      )}
     </section>
   );
 }

@@ -37,7 +37,7 @@ export function LearningHubHeader({
   onOpenQuestBoard,
 }: LearningHubHeaderProps) {
   return (
-    <header className="pixel-frame-gold p-3.5 sm:p-5 lg:p-6 [@media(orientation:landscape)_and_(max-height:560px)]:p-3.5 bg-[#12162F] space-y-3 sm:space-y-4">
+    <header className="pixel-panel-enter pixel-frame-gold p-3.5 sm:p-5 lg:p-6 [@media(orientation:landscape)_and_(max-height:560px)]:p-3 bg-[#12162F] space-y-3 sm:space-y-4 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-2.5">
       {/* Top Row: Academy Title & Back to Pixel World / Quest Board */}
       <div className="flex flex-col sm:flex-row [@media(orientation:landscape)_and_(max-height:560px)]:flex-row sm:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-[#252D57]">
         <div className="flex items-start sm:items-center gap-3">
@@ -96,8 +96,13 @@ export function LearningHubHeader({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="font-pixel text-[10px] text-[#9AA6D6]">PLAYER</span>
-              <span className="font-pixel text-xs text-[#F5B82E] tabular-nums">
-                LV.{level}
+              <span className="font-pixel text-xs text-[#F5B82E] inline-flex items-center gap-1 tabular-nums">
+                <span>LV.{level}</span>
+                {level >= 50 && (
+                  <span className="px-1 py-[1px] text-[9px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                    MAX
+                  </span>
+                )}
               </span>
               <span className="text-xs text-[#9AA6D6]">({rankTitle})</span>
             </div>

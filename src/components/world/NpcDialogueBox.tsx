@@ -56,14 +56,14 @@ export function NpcDialogueBox({
       role="dialog"
       aria-modal="true"
       aria-labelledby="npc-dialogue-name"
-      className="fixed inset-0 z-50 bg-[#070914]/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center safe-inset-hud"
+      className="fixed inset-0 z-50 bg-[#070914]/70 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4 safe-inset-hud"
     >
-      <div className="w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[92dvh] overflow-y-auto modal-scroll-safe pixel-frame-gold bg-[#12162F] p-3.5 sm:p-5 shadow-2xl">
-        {/* Header: NPC Pixel Avatar + Name + Role + Page Counter */}
-        <div className="flex items-start justify-between gap-3 pb-3 border-b-2 border-[#27305F]">
+      <div className="pixel-modal-enter w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl">
+        {/* Pinned Header: NPC Pixel Avatar + Name + Role + Page Counter */}
+        <header className="shrink-0 flex items-start justify-between gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 border-b-2 border-[#27305F] bg-[#161B36]">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-12 h-12 sm:w-16 sm:h-16 bg-[#0D1021] border-2 shrink-0 p-1.5"
+              className="w-12 h-12 sm:w-14 sm:h-14 bg-[#0D1021] border-2 shrink-0 p-1"
               style={{borderColor: npc.accentHex}}
             >
               <TopDownNpcSprite npcId={npc.id} facing="down" />
@@ -81,7 +81,7 @@ export function NpcDialogueBox({
               </div>
               <h2
                 id="npc-dialogue-name"
-                className="mt-1 text-base sm:text-xl font-bold text-white truncate"
+                className="mt-0.5 text-base sm:text-xl font-bold text-white truncate"
               >
                 {npc.name}
               </h2>
@@ -93,26 +93,28 @@ export function NpcDialogueBox({
               {lineIndex + 1}/{totalLines}
             </span>
           </div>
+        </header>
+
+        {/* Scrollable Body: Dialogue Text + Embedded NPC Panels */}
+        <div className="flex-1 min-h-0 overflow-y-auto modal-scroll-safe px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+          <div className="p-3 sm:p-4 bg-[#0D1021] border-2 border-[#27305F] min-h-[64px] sm:min-h-[84px] flex items-center">
+            <p className="text-sm sm:text-base text-[#F4F6FF] leading-relaxed">
+              {currentText}
+            </p>
+          </div>
+
+          {/* Optional Interactive Quest Panel for Quest Master NPC */}
+          {questPanel}
+
+          {/* Optional Interactive Shop Panel for Merchant NPC */}
+          {shopPanel}
+
+          {/* Optional Interactive Blacksmith Panel for Blacksmith NPC */}
+          {blacksmithPanel}
         </div>
 
-        {/* Dialogue Message Body */}
-        <div className="mt-3 p-3 sm:p-4 bg-[#0D1021] border-2 border-[#27305F] min-h-[72px] sm:min-h-[92px] flex items-center">
-          <p className="text-sm sm:text-base text-[#F4F6FF] leading-relaxed">
-            {currentText}
-          </p>
-        </div>
-
-        {/* Optional Interactive Quest Panel for Quest Master NPC */}
-        {questPanel}
-
-        {/* Optional Interactive Shop Panel for Merchant NPC */}
-        {shopPanel}
-
-        {/* Optional Interactive Blacksmith Panel for Blacksmith NPC */}
-        {blacksmithPanel}
-
-        {/* Footer Controls: Next Message & Close Dialogue */}
-        <div className="mt-3 sm:mt-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+        {/* Pinned Footer Controls: Next Message & Close Dialogue */}
+        <footer className="shrink-0 px-3.5 py-2.5 sm:px-5 sm:py-3 border-t-2 border-[#27305F] bg-[#0F1329] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
           <div className="hidden md:flex items-center gap-1.5 text-xs text-[#94A3D8]">
             <MessageSquare className="w-3.5 h-3.5 text-[#F5B82E]" />
             <span>ระหว่างสนทนา ระบบจะล็อกการเดินตัวละครชั่วคราว</span>
@@ -137,14 +139,14 @@ export function NpcDialogueBox({
               className={`${
                 hasNextLine
                   ? 'pixel-btn-primary cursor-pointer'
-                  : 'bg-[#1A2040] text-[#6471A8] border-2 border-[#2B3463] cursor-not-allowed'
+                  : 'pixel-btn-disabled'
               } inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold`}
             >
               <span>ข้อความถัดไป</span>
               <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

@@ -1,4 +1,11 @@
+import {useEffect, useRef} from 'react';
 import type {MonsterId} from '../../types/rpg';
+import {
+  getMonsterFrameIndex,
+  getMonsterSpriteSheet,
+  MONSTER_SPRITE_SPECS,
+  type MonsterSpriteAnimState,
+} from '../../utils/monsterSpriteSheets';
 
 interface MonsterPixelSpriteProps {
   monsterId: MonsterId;
@@ -6,15 +13,18 @@ interface MonsterPixelSpriteProps {
   isTelegraphing?: boolean;
   isHit?: boolean;
   isDefeated?: boolean;
-  animState?: 'idle' | 'walk' | 'attack' | 'hit' | 'dead';
+  animState?: 'idle' | 'walk' | 'telegraph' | 'attack' | 'hit' | 'dead';
   facing?: 'left' | 'right';
   statusEffect?: 'slow' | 'freeze' | null;
+  frameElapsedMs?: number;
+  telegraphProgress?: number;
 }
 
 /**
- * Upgraded 24x24 Fantasy Pixel Art Monster Sprites (Phase 4.12):
- * Distinct silhouettes, weapons, armor, glowing boss runes, dark crisp outlines,
- * full animation states (idle, walk, attack, hit, dead), and Slow/Freeze frost visuals.
+ * High-Detail Shaded Canvas Sprite Sheet Monster Renderer (Phase 4.12C).
+ * Draws crisp integer-aligned pixel frames cached on offscreen <canvas> sheets
+ * for Slime (32x32), Goblin (32x32), Wolf (40x32), Skeleton (32x36), and
+ * Forest Guardian Boss (56x56), with bottom-center ground anchor stability.
  */
 export function MonsterPixelSprite({
   monsterId,
@@ -25,267 +35,143 @@ export function MonsterPixelSprite({
   animState,
   facing = 'left',
   statusEffect = null,
+  frameElapsedMs = 0,
+  telegraphProgress = 0,
 }: MonsterPixelSpriteProps) {
-  const effectiveDead = isDefeated || animState === 'dead';
-  const effectiveHit = !effectiveDead && (isHit || animState === 'hit');
-  const effectiveWalk = !effectiveDead && !effectiveHit && animState === 'walk';
-  const effectiveAttack = !effectiveDead && (isTelegraphing || animState === 'attack');
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const spec = MONSTER_SPRITE_SPECS[monsterId];
 
-  const filterClass = effectiveDead
-    ? 'monster-anim-death grayscale'
-    : effectiveHit
-      ? 'brightness-175 contrast-125'
-      : statusEffect === 'freeze'
-        ? 'brightness-115 saturate-150 drop-shadow-[0_0_8px_rgba(125,211,252,0.95)]'
-        : statusEffect === 'slow'
-          ? 'hue-rotate-15 saturate-125 drop-shadow-[0_0_6px_rgba(56,189,248,0.8)]'
-          : isTelegraphing
-            ? monsterId === 'forest_guardian'
-              ? 'boss-warn-pulse drop-shadow-[0_0_12px_rgba(239,68,68,0.95)]'
-              : 'drop-shadow-[0_0_8px_rgba(245,184,46,0.9)]'
-            : '';
+  const effectiveState: MonsterSpriteAnimState =
+    isDefeated || animState === 'dead'
+      ? 'dead'
+      : isHit || animState === 'hit'
+        ? 'hit'
+        : isTelegraphing || animState === 'telegraph'
+          ? 'telegraph'
+          : animState === 'attack'
+            ? 'attack'
+            : animState === 'walk' && statusEffect !== 'freeze'
+              ? 'walk'
+              : 'idle';
 
-  const motionClass = effectiveWalk && statusEffect !== 'freeze' ? 'monster-anim-walk' : '';
-  const flipStyle = facing === 'right' ? {transform: 'scaleX(-1)'} : undefined;
+  const frameIdx =
+    effectiveState === 'dead' || statusEffect === 'freeze'
+      ? 0
+      : getMonsterFrameIndex(monsterId, effectiveState, frameElapsedMs);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const sheet = getMonsterSpriteSheet(monsterId);
+    if (!sheet) return;
+
+    const {frameWidth, frameHeight} = spec;
+    if (canvas.width !== frameWidth || canvas.height !== frameHeight) {
+      canvas.width = frameWidth;
+      canvas.height = frameHeight;
+    }
+
+    ctx.clearRect(0, 0, frameWidth, frameHeight);
+    ctx.imageSmoothingEnabled = false;
+
+    const row = sheet.rowByState[effectiveState] ?? 0;
+    const maxFrame = spec.frameCounts[effectiveState] - 1;
+    const safeCol = Math.max(0, Math.min(maxFrame, frameIdx));
+
+    // Boss wind-up ambient glow underneath feet/core during telegraph
+    if (effectiveState === 'telegraph' && spec.isBoss) {
+      const glowAlpha = 0.25 + Math.max(0, Math.min(1, telegraphProgress)) * 0.45;
+      ctx.save();
+      ctx.fillStyle = `rgba(239, 68, 68, ${glowAlpha.toFixed(2)})`;
+      ctx.fillRect(4, frameHeight - 9, frameWidth - 8, 6);
+      ctx.fillStyle = `rgba(245, 184, 46, ${(glowAlpha * 0.85).toFixed(2)})`;
+      ctx.fillRect(10, frameHeight - 8, frameWidth - 20, 4);
+      ctx.restore();
+    }
+
+    // Draw sprite frame with optional horizontal flip locked to center axis
+    ctx.save();
+    if (facing === 'right') {
+      ctx.translate(frameWidth, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(
+      sheet.canvas,
+      safeCol * frameWidth,
+      row * frameHeight,
+      frameWidth,
+      frameHeight,
+      0,
+      0,
+      frameWidth,
+      frameHeight,
+    );
+    ctx.restore();
+
+    // Crisp pixel Hit Flash overlay (source-atop preserves exact silhouette)
+    if (effectiveState === 'hit') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(255, 250, 230, 0.72)';
+      ctx.fillRect(0, 0, frameWidth, frameHeight);
+      ctx.restore();
+    } else if (effectiveState === 'telegraph' && spec.isBoss) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      const pulseAlpha = 0.14 + Math.max(0, Math.min(1, telegraphProgress)) * 0.24;
+      ctx.fillStyle = `rgba(245, 184, 46, ${pulseAlpha.toFixed(2)})`;
+      ctx.fillRect(0, 0, frameWidth, frameHeight);
+      ctx.restore();
+    } else if (statusEffect === 'slow' && effectiveState !== 'dead') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+      ctx.fillRect(0, 0, frameWidth, frameHeight);
+      ctx.restore();
+    } else if (statusEffect === 'freeze' && effectiveState !== 'dead') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.42)';
+      ctx.fillRect(0, 0, frameWidth, frameHeight);
+      ctx.restore();
+
+      // Pixel ice cage rim
+      ctx.save();
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(2, 3, frameWidth - 4, frameHeight - 6);
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
+      ctx.fillRect(4, 5, 4, 4);
+      ctx.fillRect(frameWidth - 8, frameHeight - 11, 4, 4);
+      ctx.restore();
+    }
+  }, [monsterId, spec, effectiveState, frameIdx, facing, statusEffect, telegraphProgress]);
+
+  const wrapperClass =
+    effectiveState === 'dead'
+      ? 'monster-anim-death grayscale opacity-70'
+      : effectiveState === 'telegraph' && spec.isBoss
+        ? 'boss-warn-pulse'
+        : '';
 
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className={`${className} ${filterClass} ${motionClass} block transition-opacity duration-150`}
-      style={flipStyle}
-      shapeRendering="crispEdges"
+    <canvas
+      ref={canvasRef}
+      width={spec.frameWidth}
+      height={spec.frameHeight}
+      data-monster-id={monsterId}
+      data-anim-state={effectiveState}
+      data-frame={frameIdx}
+      data-is-boss={spec.isBoss ? 'true' : 'false'}
       aria-hidden="true"
-    >
-      {/* Crisp Ground Shadow */}
-      <rect x="4" y="21" width="16" height="2" fill="rgba(6, 9, 20, 0.62)" />
-
-      {/* SLIME: Layered Emerald Gel + Crystal Core + Dark Outline */}
-      {monsterId === 'slime' && (
-        <>
-          <rect x="8" y="4" width="8" height="2" fill="#0F172A" />
-          <rect x="5" y="6" width="14" height="3" fill="#0F172A" />
-          <rect x="3" y="9" width="18" height="9" fill="#0F172A" />
-          <rect x="4" y="18" width="16" height="3" fill="#0F172A" />
-          {/* Body Layers */}
-          <rect x="9" y="5" width="6" height="2" fill="#34D399" />
-          <rect x="6" y="7" width="12" height="3" fill="#10B981" />
-          <rect x="4" y="10" width="16" height="7" fill="#059669" />
-          <rect x="5" y="9" width="14" height="6" fill="#10B981" />
-          <rect x="5" y="17" width="14" height="3" fill="#047857" />
-          {/* Specular Sheen */}
-          <rect x="6" y="8" width="5" height="2" fill="#A7F3D0" />
-          <rect x="5" y="10" width="2" height="2" fill="#D1FAE5" />
-          {/* Inner Glowing Core */}
-          <rect x="10" y="15" width="4" height="2" fill={effectiveAttack ? '#FDE68A' : '#6EE7B7'} />
-          {/* Fierce Eyes */}
-          <rect x="7" y="12" width="3" height="2" fill="#0F172A" />
-          <rect x="14" y="12" width="3" height="2" fill="#0F172A" />
-          <rect x="7" y="12" width="1" height="1" fill={effectiveAttack ? '#EF4444' : '#FFFFFF'} />
-          <rect x="14" y="12" width="1" height="1" fill={effectiveAttack ? '#EF4444' : '#FFFFFF'} />
-          {/* Acid Spikes */}
-          <rect x="3" y="14" width="2" height="3" fill="#2EE59D" />
-          <rect x="19" y="13" width="2" height="3" fill="#2EE59D" />
-        </>
-      )}
-
-      {/* GOBLIN: Fierce Raider with Leather Armor, Pauldron & Jagged Dagger */}
-      {monsterId === 'goblin' && (
-        <>
-          {/* Outline */}
-          <rect x="7" y="3" width="10" height="8" fill="#0F172A" />
-          <rect x="2" y="5" width="5" height="3" fill="#0F172A" />
-          <rect x="17" y="5" width="5" height="3" fill="#0F172A" />
-          <rect x="6" y="11" width="12" height="7" fill="#0F172A" />
-          <rect x="7" y="18" width="4" height="4" fill="#0F172A" />
-          <rect x="13" y="18" width="4" height="4" fill="#0F172A" />
-          {/* Ears & Head */}
-          <rect x="3" y="6" width="4" height="2" fill="#65A30D" />
-          <rect x="17" y="6" width="4" height="2" fill="#65A30D" />
-          <rect x="8" y="4" width="8" height="6" fill="#84CC16" />
-          <rect x="8" y="4" width="8" height="2" fill="#A3E635" />
-          {/* Angry Brow & Red Eyes */}
-          <rect x="9" y="6" width="2" height="1" fill="#3F6212" />
-          <rect x="13" y="6" width="2" height="1" fill="#3F6212" />
-          <rect x="9" y="7" width="2" height="1" fill={effectiveAttack ? '#FDE68A' : '#EF4444'} />
-          <rect x="13" y="7" width="2" height="1" fill={effectiveAttack ? '#FDE68A' : '#EF4444'} />
-          {/* Fanged Grin */}
-          <rect x="10" y="9" width="4" height="1" fill="#365314" />
-          <rect x="10" y="9" width="1" height="1" fill="#FFFFFF" />
-          <rect x="13" y="9" width="1" height="1" fill="#FFFFFF" />
-          {/* Armored Leather Tunic & Belt */}
-          <rect x="7" y="11" width="10" height="6" fill="#78350F" />
-          <rect x="8" y="12" width="8" height="3" fill="#92400E" />
-          <rect x="7" y="15" width="10" height="1" fill="#F5B82E" />
-          <rect x="6" y="11" width="3" height="2" fill="#64748B" />
-          <rect x="15" y="11" width="3" height="2" fill="#64748B" />
-          {/* Boots */}
-          <rect x="8" y="18" width="2" height="3" fill="#451A03" />
-          <rect x="14" y="18" width="2" height="3" fill="#451A03" />
-          {/* Raised Jagged Dagger (Left attack hand) */}
-          <rect
-            x={effectiveAttack ? '1' : '3'}
-            y={effectiveAttack ? '7' : '10'}
-            width="2"
-            height="6"
-            fill="#E2E8F0"
-          />
-          <rect
-            x={effectiveAttack ? '2' : '4'}
-            y={effectiveAttack ? '7' : '10'}
-            width="1"
-            height="5"
-            fill="#94A3B8"
-          />
-          <rect
-            x={effectiveAttack ? '1' : '3'}
-            y={effectiveAttack ? '13' : '15'}
-            width="3"
-            height="2"
-            fill="#78350F"
-          />
-        </>
-      )}
-
-      {/* WOLF: Predator Silhouette, Bristled Mane, Fangs & Lunge Claws */}
-      {monsterId === 'wolf' && (
-        <>
-          {/* Outline */}
-          <rect x="4" y="4" width="10" height="8" fill="#0F172A" />
-          <rect x="1" y="7" width="5" height="4" fill="#0F172A" />
-          <rect x="8" y="9" width="12" height="7" fill="#0F172A" />
-          <rect x="19" y="6" width="4" height="5" fill="#0F172A" />
-          {/* Sharp Ears */}
-          <rect x="5" y="3" width="2" height="4" fill="#334155" />
-          <rect x="10" y="3" width="2" height="4" fill="#334155" />
-          {/* Head & Snout */}
-          <rect x="5" y="5" width="8" height="6" fill="#64748B" />
-          <rect x="2" y="8" width="4" height="2" fill="#94A3B8" />
-          <rect x="2" y="8" width="1" height="1" fill="#0F172A" />
-          {/* Bared Fangs */}
-          <rect x="2" y="10" width="1" height="1" fill="#FFFFFF" />
-          <rect x="4" y="10" width="1" height="1" fill="#FFFFFF" />
-          {/* Glowing Predator Eyes */}
-          <rect x="6" y="7" width="2" height="1" fill={effectiveAttack ? '#EF4444' : '#38BDF8'} />
-          <rect x="10" y="7" width="2" height="1" fill={effectiveAttack ? '#EF4444' : '#38BDF8'} />
-          {/* Dark Mane & Muscular Body */}
-          <rect x="9" y="8" width="5" height="4" fill="#1E293B" />
-          <rect x="9" y="10" width="10" height="5" fill="#475569" />
-          <rect x="10" y="11" width="8" height="3" fill="#64748B" />
-          {/* Bristled Tail */}
-          <rect x="20" y="7" width="2" height="4" fill="#64748B" />
-          <rect x="21" y="6" width="1" height="2" fill="#CBD5E1" />
-          {/* Legs & Claws */}
-          <rect x={effectiveAttack ? '6' : '8'} y="15" width="3" height="6" fill="#334155" />
-          <rect x="16" y="15" width="3" height="6" fill="#334155" />
-          <rect x={effectiveAttack ? '5' : '7'} y="20" width="2" height="1" fill="#E2E8F0" />
-          <rect x="15" y="20" width="2" height="1" fill="#E2E8F0" />
-        </>
-      )}
-
-      {/* SKELETON: Horned Knight Helm, Dark Iron Plate, Shield & Bone Broadsword */}
-      {monsterId === 'skeleton' && (
-        <>
-          {/* Outline */}
-          <rect x="7" y="2" width="10" height="8" fill="#0F172A" />
-          <rect x="6" y="10" width="12" height="8" fill="#0F172A" />
-          <rect x="8" y="18" width="3" height="4" fill="#0F172A" />
-          <rect x="13" y="18" width="3" height="4" fill="#0F172A" />
-          {/* Horned Iron Helm */}
-          <rect x="5" y="2" width="2" height="3" fill="#CBD5E1" />
-          <rect x="17" y="2" width="2" height="3" fill="#CBD5E1" />
-          <rect x="8" y="3" width="8" height="6" fill="#E2E8F0" />
-          <rect x="7" y="3" width="10" height="2" fill="#4C1D95" />
-          {/* Glowing Violet Eye Sockets */}
-          <rect x="9" y="5" width="2" height="2" fill="#0F172A" />
-          <rect x="13" y="5" width="2" height="2" fill="#0F172A" />
-          <rect x="9" y="6" width="1" height="1" fill={effectiveAttack ? '#EF4444' : '#C084FC'} />
-          <rect x="13" y="6" width="1" height="1" fill={effectiveAttack ? '#EF4444' : '#C084FC'} />
-          {/* Jaw */}
-          <rect x="9" y="8" width="6" height="1" fill="#94A3B8" />
-          {/* Ribcage & Pauldrons */}
-          <rect x="7" y="10" width="10" height="7" fill="#3B0764" />
-          <rect x="9" y="10" width="6" height="6" fill="#CBD5E1" />
-          <rect x="9" y="12" width="6" height="1" fill="#1E293B" />
-          <rect x="9" y="14" width="6" height="1" fill="#1E293B" />
-          {/* Heavy Shield (Right hand) */}
-          <rect x="17" y="10" width="4" height="7" fill="#475569" />
-          <rect x="18" y="11" width="2" height="5" fill="#A78BFA" />
-          {/* Bone Broadsword (Left hand) */}
-          <rect
-            x={effectiveAttack ? '1' : '3'}
-            y={effectiveAttack ? '4' : '6'}
-            width="2"
-            height="10"
-            fill="#F8FAFC"
-          />
-          <rect
-            x={effectiveAttack ? '0' : '2'}
-            y={effectiveAttack ? '13' : '15'}
-            width="4"
-            height="1"
-            fill="#A78BFA"
-          />
-          <rect
-            x={effectiveAttack ? '1' : '3'}
-            y={effectiveAttack ? '14' : '16'}
-            width="2"
-            height="2"
-            fill="#475569"
-          />
-          {/* Bone Legs */}
-          <rect x="9" y="18" width="2" height="3" fill="#E2E8F0" />
-          <rect x="13" y="18" width="2" height="3" fill="#E2E8F0" />
-        </>
-      )}
-
-      {/* FOREST GUARDIAN (BOSS): Massive Ancient Treant with Antlers, Glowing Runes & Heavy Root Fists */}
-      {monsterId === 'forest_guardian' && (
-        <>
-          {/* Antler Crown & Outline */}
-          <rect x="2" y="1" width="3" height="6" fill="#451A03" />
-          <rect x="19" y="1" width="3" height="6" fill="#451A03" />
-          <rect x="5" y="1" width="14" height="5" fill="#14532D" />
-          <rect x="6" y="2" width="12" height="3" fill="#16A34A" />
-          <rect x="8" y="2" width="8" height="2" fill="#4ADE80" />
-          {/* Boss Bark Head */}
-          <rect x="5" y="5" width="14" height="7" fill="#0F172A" />
-          <rect x="6" y="6" width="12" height="5" fill="#5B3218" />
-          <rect x="7" y="7" width="10" height="3" fill="#78350F" />
-          {/* Blazing Amber / Red Boss Eyes */}
-          <rect x="8" y="7" width="3" height="2" fill={effectiveAttack ? '#EF4444' : '#F5B82E'} />
-          <rect x="13" y="7" width="3" height="2" fill={effectiveAttack ? '#EF4444' : '#F5B82E'} />
-          <rect x="9" y="7" width="1" height="1" fill="#FFFFFF" />
-          <rect x="14" y="7" width="1" height="1" fill="#FFFFFF" />
-          {/* Massive Stone & Moss Pauldrons */}
-          <rect x="1" y="9" width="5" height="8" fill="#064E3B" />
-          <rect x="2" y="10" width="3" height="5" fill="#10B981" />
-          <rect x="18" y="9" width="5" height="8" fill="#064E3B" />
-          <rect x="19" y="10" width="3" height="5" fill="#10B981" />
-          {/* Armored Torso & Glowing Golden Core Rune */}
-          <rect x="5" y="11" width="14" height="7" fill="#0F172A" />
-          <rect x="6" y="12" width="12" height="5" fill="#5B3218" />
-          <rect x="9" y="12" width="6" height="5" fill="#047857" />
-          <rect x="10" y="13" width="4" height="3" fill={effectiveAttack ? '#EF4444' : '#F5B82E'} />
-          <rect x="11" y="14" width="2" height="1" fill="#FEF08A" />
-          {/* Heavy Root Fists */}
-          <rect x={effectiveAttack ? '0' : '1'} y={effectiveAttack ? '13' : '16'} width="4" height="4" fill="#451A03" />
-          <rect x="19" y="16" width="4" height="4" fill="#451A03" />
-          {/* Ancient Root Feet */}
-          <rect x="5" y="18" width="5" height="4" fill="#451A03" />
-          <rect x="14" y="18" width="5" height="4" fill="#451A03" />
-          <rect x="6" y="18" width="3" height="2" fill="#10B981" />
-          <rect x="15" y="18" width="3" height="2" fill="#10B981" />
-        </>
-      )}
-
-      {/* Persistent Freeze Ice Cage Overlay */}
-      {statusEffect === 'freeze' && !effectiveDead && (
-        <>
-          <rect x="2" y="3" width="20" height="18" fill="rgba(125,211,252,0.22)" stroke="#7DD3FC" strokeWidth="1" />
-          <rect x="4" y="5" width="3" height="3" fill="#E0F2FE" opacity="0.7" />
-          <rect x="17" y="14" width="3" height="3" fill="#E0F2FE" opacity="0.7" />
-        </>
-      )}
-    </svg>
+      className={`${className} ${wrapperClass} block select-none`}
+      style={{
+        imageRendering: 'pixelated',
+        transformOrigin: '50% 92%',
+      }}
+    />
   );
 }

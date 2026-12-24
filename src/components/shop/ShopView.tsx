@@ -62,6 +62,7 @@ import {
 import {PixelImage} from '../PixelArtIcons';
 import {ItemPixelSprite} from '../inventory/ItemPixelSprite';
 import {PixelCoinIcon} from '../quest/QuestIconSprite';
+import {getRarityCardClass} from '../ui/PixelUi';
 
 type ShopTab = 'buy' | 'sell' | 'history';
 
@@ -173,6 +174,25 @@ export function ShopView({
   const sellClientTxIdRef = useRef<string>(
     generateClientTxId('sell', inventorySave.items[0]?.itemId ?? 'none'),
   );
+  const txCooldownTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (txCooldownTimerRef.current !== null) {
+        window.clearTimeout(txCooldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  const releaseTradeLock = () => {
+    if (txCooldownTimerRef.current !== null) {
+      window.clearTimeout(txCooldownTimerRef.current);
+    }
+    txCooldownTimerRef.current = window.setTimeout(() => {
+      setIsTrading(false);
+      txCooldownTimerRef.current = null;
+    }, 200);
+  };
 
   useEffect(() => {
     const freshWorld = loadWorldSaveState(
@@ -330,7 +350,7 @@ export function ShopView({
       onPlayError?.();
       setFeedback({kind: 'error', message: res.message});
       buyClientTxIdRef.current = generateClientTxId('buy', activeBuyListing.itemId);
-      setIsTrading(false);
+      releaseTradeLock();
       return;
     }
 
@@ -338,7 +358,7 @@ export function ShopView({
     setFeedback({kind: 'success', message: res.message});
     setBuyQty(1);
     buyClientTxIdRef.current = generateClientTxId('buy', activeBuyListing.itemId);
-    setIsTrading(false);
+    releaseTradeLock();
   };
 
   const handleConfirmSell = () => {
@@ -366,7 +386,7 @@ export function ShopView({
       onPlayError?.();
       setFeedback({kind: 'error', message: res.message});
       sellClientTxIdRef.current = generateClientTxId('sell', activeSellDef.id);
-      setIsTrading(false);
+      releaseTradeLock();
       return;
     }
 
@@ -381,7 +401,7 @@ export function ShopView({
     const nextFocusId = stillExists ? activeSellDef.id : nextFirstId;
     setSelectedSellItemId(nextFocusId);
     sellClientTxIdRef.current = generateClientTxId('sell', nextFocusId ?? 'none');
-    setIsTrading(false);
+    releaseTradeLock();
   };
 
   return (
@@ -550,13 +570,14 @@ export function ShopView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-pressed={activeTab === 'buy'}
             onClick={() => {
               onPlayClick();
               setActiveTab('buy');
               setFeedback(null);
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
-              activeTab === 'buy' ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+            className={`pixel-tab inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
+              activeTab === 'buy' ? 'pixel-tab-active' : 'pixel-tab-idle'
             }`}
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -565,6 +586,7 @@ export function ShopView({
 
           <button
             type="button"
+            aria-pressed={activeTab === 'sell'}
             onClick={() => {
               onPlayClick();
               setActiveTab('sell');
@@ -577,8 +599,8 @@ export function ShopView({
                 );
               }
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
-              activeTab === 'sell' ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+            className={`pixel-tab inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
+              activeTab === 'sell' ? 'pixel-btn-emerald' : 'pixel-tab-idle'
             }`}
           >
             <Coins className="w-4 h-4 shrink-0" />
@@ -587,13 +609,14 @@ export function ShopView({
 
           <button
             type="button"
+            aria-pressed={activeTab === 'history'}
             onClick={() => {
               onPlayClick();
               setActiveTab('history');
               setFeedback(null);
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
-              activeTab === 'history' ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+            className={`pixel-tab inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold cursor-pointer ${
+              activeTab === 'history' ? 'pixel-tab-active' : 'pixel-tab-idle'
             }`}
           >
             <History className="w-4 h-4 shrink-0" />
@@ -640,7 +663,7 @@ export function ShopView({
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-2 gap-2.5 max-h-[58dvh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-2 gap-2.5 max-h-[54dvh] overflow-y-auto modal-scroll-safe pr-1">
                 {visibleListings.map((listing) => {
                   const def = getItemDefinition(listing.itemId);
                   if (!def) return null;
@@ -655,12 +678,10 @@ export function ShopView({
                       key={listing.itemId}
                       type="button"
                       onClick={() => handleSelectBuyItem(listing.itemId)}
-                      className={`p-2.5 sm:p-3 text-left flex flex-col justify-between gap-2 border-2 transition-colors cursor-pointer min-h-[124px] ${
-                        isSelected
-                          ? 'bg-[#1F2752] ring-2 ring-[#F5B82E]'
-                          : 'bg-[#161B36] hover:bg-[#1C2245]'
-                      }`}
-                      style={{borderColor: isSelected ? '#F5B82E' : rarity.borderHex}}
+                      className={`p-2.5 sm:p-3 text-left flex flex-col justify-between gap-2 border-2 active:scale-[0.98] cursor-pointer min-h-[124px] ${getRarityCardClass(
+                        def.rarity,
+                        isSelected,
+                      )}`}
                     >
                       <div className="flex items-start justify-between gap-1.5">
                         <div
@@ -830,11 +851,11 @@ export function ShopView({
                   <button
                     type="button"
                     onClick={handleConfirmBuy}
-                    disabled={!canConfirmBuy}
+                    disabled={!canConfirmBuy || isTrading}
                     className={`w-full min-h-[48px] px-4 py-3 text-sm font-bold inline-flex items-center justify-center gap-2 ${
-                      canConfirmBuy
+                      canConfirmBuy && !isTrading
                         ? 'pixel-btn-primary cursor-pointer'
-                        : 'bg-[#1A2040] text-[#6471A8] border-2 border-[#2B3463] cursor-not-allowed'
+                        : 'pixel-btn-disabled cursor-not-allowed'
                     }`}
                   >
                     <ShoppingBag className="w-4 h-4 shrink-0" />
@@ -874,7 +895,7 @@ export function ShopView({
                   กระเป๋าของคุณยังไม่มีไอเทมสำหรับขาย
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-2 gap-2.5 max-h-[58dvh] overflow-y-auto pr-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-2 gap-2.5 max-h-[54dvh] overflow-y-auto modal-scroll-safe pr-1">
                   {sellEntries.map(({entry, def}) => {
                     const rarity = RARITY_STYLES[def.rarity];
                     const isEquipped = equippedSet.has(def.id);
@@ -887,12 +908,10 @@ export function ShopView({
                         key={def.id}
                         type="button"
                         onClick={() => handleSelectSellItem(def.id)}
-                        className={`p-2.5 sm:p-3 text-left flex flex-col justify-between gap-2 border-2 transition-colors cursor-pointer min-h-[120px] ${
-                          isSelected
-                            ? 'bg-[#1F2752] ring-2 ring-[#F5B82E]'
-                            : 'bg-[#161B36] hover:bg-[#1C2245]'
-                        }`}
-                        style={{borderColor: isSelected ? '#F5B82E' : rarity.borderHex}}
+                        className={`p-2.5 sm:p-3 text-left flex flex-col justify-between gap-2 border-2 active:scale-[0.98] cursor-pointer min-h-[120px] ${getRarityCardClass(
+                          def.rarity,
+                          isSelected,
+                        )}`}
                       >
                         <div className="flex items-start justify-between gap-1.5">
                           <div
@@ -1074,11 +1093,11 @@ export function ShopView({
                   <button
                     type="button"
                     onClick={handleConfirmSell}
-                    disabled={!canConfirmSell}
+                    disabled={!canConfirmSell || isTrading}
                     className={`w-full min-h-[48px] px-4 py-3 text-sm font-bold inline-flex items-center justify-center gap-2 ${
-                      canConfirmSell
-                        ? 'pixel-btn-primary cursor-pointer'
-                        : 'bg-[#1A2040] text-[#6471A8] border-2 border-[#2B3463] cursor-not-allowed'
+                      canConfirmSell && !isTrading
+                        ? 'pixel-btn-emerald cursor-pointer'
+                        : 'pixel-btn-disabled cursor-not-allowed'
                     }`}
                   >
                     <Coins className="w-4 h-4 shrink-0" />

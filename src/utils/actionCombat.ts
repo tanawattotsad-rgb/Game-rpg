@@ -68,9 +68,13 @@ export function createEncounterEnemies(
           ? 2.55
           : monster.id === 'moss_sprite'
             ? 2.35
-            : monster.id === 'forest_guardian' || monster.id === 'ancient_treant'
-              ? 1.75
-              : 2.1,
+            : monster.id === 'sanctum_sentinel'
+              ? 2.05
+              : monster.id === 'forest_guardian' ||
+                  monster.id === 'ancient_treant' ||
+                  monster.id === 'emerald_archon'
+                ? 1.75
+                : 2.1,
     facing: 'left',
     phase: 'idle',
     phaseStartMs: nowMs,
@@ -97,7 +101,7 @@ export function createEncounterEnemies(
   const minionAtk = Math.max(8, Math.round(monster.atk * 0.42));
   const minionDef = Math.max(4, Math.round(monster.def * 0.55));
   const minionId: MonsterId =
-    monster.id === 'ancient_treant'
+    monster.id === 'ancient_treant' || monster.id === 'emerald_archon'
       ? 'moss_sprite'
       : monster.difficulty === 'Boss'
         ? 'goblin'

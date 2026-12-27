@@ -272,6 +272,11 @@ export function MiniMap({
               <span className="w-2 h-2 bg-[#B83B3B] shrink-0" />
               <span className="truncate">บ้าน</span>
             </div>
+          ) : mapDef.id === 'emerald_sanctum' ? (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="w-2 h-2 bg-[#2DD4BF] shrink-0" />
+              <span className="truncate">วิหาร</span>
+            </div>
           ) : (
             <div className="flex items-center gap-1 min-w-0">
               <span className="w-2 h-2 bg-[#4BAE5A] shrink-0" />

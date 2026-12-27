@@ -147,6 +147,10 @@ function getZoneBackdropClass(monsterId: MonsterId): string {
       return 'from-[#07261E] via-[#0F3D31] to-[#154A3A]';
     case 'ancient_treant':
       return 'from-[#041D19] via-[#0B332A] to-[#1E2E24]';
+    case 'sanctum_sentinel':
+      return 'from-[#041819] via-[#0A2D2C] to-[#14292B]';
+    case 'emerald_archon':
+      return 'from-[#031314] via-[#072B27] to-[#262312]';
     default:
       return 'from-[#111936] via-[#172546] to-[#1D4029]';
   }
@@ -628,6 +632,14 @@ export function BattleArenaView({
             settled.droppedItemNameThai ? `, ดรอป "${settled.droppedItemNameThai}"` : ''
           })`,
         );
+        if (settled.dungeonClearedId) {
+          appendLog(
+            'system',
+            settled.isFirstDungeonClear
+              ? `เคลียร์ดันเจียน "${settled.dungeonNameThai}" ครั้งแรกสำเร็จ! (บันทึกกันรับซ้ำเรียบร้อย)`
+              : `เคลียร์ดันเจียน "${settled.dungeonNameThai}" สำเร็จอีกครั้ง! (เคยรับรางวัลครั้งแรกไปแล้ว)`,
+          );
+        }
         if (settled.leveledUp) {
           const nextCombinedXp = computeCombinedCharacterXp({
             worldXp: settled.nextWorldSave.xp,
@@ -643,7 +655,8 @@ export function BattleArenaView({
           const isBossMonster =
             monster.difficulty === 'Boss' ||
             monster.id === 'forest_guardian' ||
-            monster.id === 'ancient_treant';
+            monster.id === 'ancient_treant' ||
+            monster.id === 'emerald_archon';
           const levelUpPayload: LevelUpEventData = {
             classId: character.classId,
             previousLevel: prevLevel,
@@ -1150,8 +1163,10 @@ export function BattleArenaView({
               }
               const isMainBoss =
                 enemy.isMain &&
-                (monster.id === 'forest_guardian' || monster.id === 'ancient_treant');
-              const hitRadius = isMainBoss ? 1.35 : 1.05;
+                (monster.id === 'forest_guardian' ||
+                  monster.id === 'ancient_treant' ||
+                  monster.id === 'emerald_archon');
+              const hitRadius = isMainBoss ? 1.38 : 1.05;
               if (Math.hypot(nx - enemy.x, ny - enemy.y) <= hitRadius) {
                 p.hitEnemyIds.add(enemy.id);
                 // Multi-shot arrows deal 1 hit per projectile so keep single-hit override
@@ -1219,7 +1234,8 @@ export function BattleArenaView({
             const isHeavyBossStrike =
               ai.enemy.isMain &&
               (ai.enemy.monsterId === 'forest_guardian' ||
-                ai.enemy.monsterId === 'ancient_treant') &&
+                ai.enemy.monsterId === 'ancient_treant' ||
+                ai.enemy.monsterId === 'emerald_archon') &&
               ai.enemy.activePattern.powerMultiplier >= 1.3;
             monsterVfxRef.current?.emitAttack(
               ai.enemy.x,
@@ -1591,7 +1607,9 @@ export function BattleArenaView({
         {enemies.some(
           (en) =>
             en.isMain &&
-            (en.monsterId === 'forest_guardian' || en.monsterId === 'ancient_treant') &&
+            (en.monsterId === 'forest_guardian' ||
+              en.monsterId === 'ancient_treant' ||
+              en.monsterId === 'emerald_archon') &&
             en.phase === 'telegraph' &&
             en.hp > 0,
         ) && (
@@ -1694,7 +1712,9 @@ export function BattleArenaView({
               const isTelegraphing = en.phase === 'telegraph' && en.hp > 0;
               const isBossSize =
                 en.isMain &&
-                (en.monsterId === 'forest_guardian' || en.monsterId === 'ancient_treant');
+                (en.monsterId === 'forest_guardian' ||
+                  en.monsterId === 'ancient_treant' ||
+                  en.monsterId === 'emerald_archon');
               const telegraphDur = Math.max(1, en.phaseEndMs - en.phaseStartMs);
               const telegraphProgress = isTelegraphing
                 ? Math.max(0, Math.min(1, (nowMs - en.phaseStartMs) / telegraphDur))

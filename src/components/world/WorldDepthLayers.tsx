@@ -158,6 +158,35 @@ export const EMERALD_FOREST_DECOR_PROPS: WorldPropDef[] = [
   {id: 'ef-peb-2', kind: 'pebbles', x: 15.6, y: 13.2, groundOnly: true},
 ];
 
+/**
+ * Hand-placed 2.5D glowing braziers, ancient stones & crystal rubble for Emerald Sanctum (20x16).
+ * Strictly isolated from Starter Village and Emerald Forest.
+ */
+export const EMERALD_SANCTUM_DECOR_PROPS: WorldPropDef[] = [
+  // Entrance & bridge approach braziers casting warm gold-jade pools
+  {id: 'es-brazier-in-n', kind: 'brazier', x: 3.1, y: 6.2},
+  {id: 'es-brazier-in-s', kind: 'brazier', x: 3.1, y: 9.2},
+  {id: 'es-brazier-br-w1', kind: 'brazier', x: 10.05, y: 6.1},
+  {id: 'es-brazier-br-w2', kind: 'brazier', x: 10.05, y: 9.1},
+  {id: 'es-brazier-br-e1', kind: 'brazier', x: 13.1, y: 6.1},
+  {id: 'es-brazier-br-e2', kind: 'brazier', x: 13.1, y: 9.1},
+  // Boss throne flank braziers
+  {id: 'es-brazier-boss-n', kind: 'brazier', x: 16.0, y: 5.2},
+  {id: 'es-brazier-boss-s', kind: 'brazier', x: 16.0, y: 10.2},
+  // Ancient mossy boulders & rubble framing the sanctum halls
+  {id: 'es-boulder-nw', kind: 'boulder', x: 4.1, y: 2.2},
+  {id: 'es-boulder-sw', kind: 'boulder', x: 4.1, y: 13.1},
+  {id: 'es-boulder-ne', kind: 'boulder', x: 16.0, y: 2.1},
+  {id: 'es-boulder-se', kind: 'boulder', x: 16.0, y: 13.1},
+  // Subtle floor pebbles & crystal canal lilypads
+  {id: 'es-peb-1', kind: 'pebbles', x: 6.2, y: 7.4, groundOnly: true},
+  {id: 'es-peb-2', kind: 'pebbles', x: 9.2, y: 10.4, groundOnly: true},
+  {id: 'es-peb-3', kind: 'pebbles', x: 14.4, y: 7.2, groundOnly: true},
+  {id: 'es-peb-4', kind: 'pebbles', x: 15.2, y: 9.4, groundOnly: true},
+  {id: 'es-lily-n', kind: 'lilypad', x: 11.2, y: 3.3, groundOnly: true},
+  {id: 'es-lily-s', kind: 'lilypad', x: 12.1, y: 12.2, groundOnly: true},
+];
+
 interface InteriorTreeAnchor {
   x: number;
   y: number;
@@ -320,6 +349,59 @@ export const WorldGroundShadows = memo(function WorldGroundShadows({
               height: `${17 * TILE_PIXEL_SIZE}px`,
               background:
                 'linear-gradient(90deg, rgba(16, 185, 129, 0) 0%, rgba(110, 231, 183, 0.08) 50%, rgba(16, 185, 129, 0) 100%)',
+            }}
+          />
+        </>
+      )}
+
+      {mapDef.id === 'emerald_sanctum' && (
+        <>
+          {/* Glowing jade crystal moat strip (cols 11..12) */}
+          <div
+            className="absolute"
+            style={{
+              left: `${10.3 * TILE_PIXEL_SIZE}px`,
+              top: `${1 * TILE_PIXEL_SIZE}px`,
+              width: `${3.4 * TILE_PIXEL_SIZE}px`,
+              height: `${14 * TILE_PIXEL_SIZE}px`,
+              background:
+                'linear-gradient(90deg, rgba(45, 212, 191, 0) 0%, rgba(45, 212, 191, 0.22) 50%, rgba(45, 212, 191, 0) 100%)',
+            }}
+          />
+          {/* Entrance sanctum portal halo */}
+          <div
+            className="absolute"
+            style={{
+              left: `${1.6 * TILE_PIXEL_SIZE}px`,
+              top: `${5.6 * TILE_PIXEL_SIZE}px`,
+              width: `${5.2 * TILE_PIXEL_SIZE}px`,
+              height: `${5.2 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(245, 184, 46, 0.2) 0%, rgba(45, 212, 191, 0.1) 48%, rgba(0, 0, 0, 0) 76%)',
+            }}
+          />
+          {/* Boss throne radiant gold-emerald dais */}
+          <div
+            className="absolute"
+            style={{
+              left: `${13.6 * TILE_PIXEL_SIZE}px`,
+              top: `${5.2 * TILE_PIXEL_SIZE}px`,
+              width: `${5.6 * TILE_PIXEL_SIZE}px`,
+              height: `${6.2 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(245, 184, 46, 0.26) 0%, rgba(16, 185, 129, 0.18) 46%, rgba(0, 0, 0, 0) 75%)',
+            }}
+          />
+          {/* Sentinel watch floor glow */}
+          <div
+            className="absolute"
+            style={{
+              left: `${6.5 * TILE_PIXEL_SIZE}px`,
+              top: `${4.5 * TILE_PIXEL_SIZE}px`,
+              width: `${4 * TILE_PIXEL_SIZE}px`,
+              height: `${3.8 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(45, 212, 191, 0.18) 0%, rgba(0, 0, 0, 0) 72%)',
             }}
           />
         </>
@@ -620,7 +702,9 @@ export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
       ? WORLD_DECOR_PROPS
       : mapDef.id === 'emerald_forest'
         ? EMERALD_FOREST_DECOR_PROPS
-        : [];
+        : mapDef.id === 'emerald_sanctum'
+          ? EMERALD_SANCTUM_DECOR_PROPS
+          : [];
 
   if (propsForMap.length === 0) {
     return null;
@@ -656,10 +740,15 @@ export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
               zIndex: prop.groundOnly ? 3 : getDepthZIndex(prop.y + 0.16),
             }}
           >
-            {prop.kind === 'lantern' && (
+            {(prop.kind === 'lantern' || (prop.kind === 'brazier' && mapDef.id === 'emerald_sanctum')) && (
               <div
                 className="absolute -bottom-2 -left-4 w-16 h-8 pointer-events-none"
-                style={{background: lanternGlowBg}}
+                style={{
+                  background:
+                    prop.kind === 'brazier'
+                      ? 'radial-gradient(ellipse at center, rgba(245, 184, 46, 0.34) 0%, rgba(45, 212, 191, 0.14) 48%, rgba(0, 0, 0, 0) 74%)'
+                      : lanternGlowBg,
+                }}
               />
             )}
             <WorldPropSprite kind={prop.kind} />
@@ -689,7 +778,12 @@ export const ParallaxFarBackdrop = memo(function ParallaxFarBackdrop({
   const mountainColor = theme?.mountainColor ?? '#172A4F';
   const hillFarColor = theme?.hillFarColor ?? '#143B2E';
   const hillNearColor = theme?.hillNearColor ?? '#112E24';
-  const starColor = theme?.particleKind === 'fireflies' ? '#6EE7B7' : '#FEF08A';
+  const starColor =
+    theme?.particleKind === 'spores'
+      ? '#2DD4BF'
+      : theme?.particleKind === 'fireflies'
+        ? '#6EE7B7'
+        : '#FEF08A';
 
   return (
     <div
@@ -783,6 +877,7 @@ export const ParallaxForegroundOverlay = memo(function ParallaxForegroundOverlay
   const beamOpacity = theme?.sunbeamOpacity ?? 0.1;
   const ambientTint = theme?.ambientTint ?? 'rgba(254, 240, 138, 0.04)';
   const isForest = theme?.particleKind === 'fireflies';
+  const isDungeon = theme?.particleKind === 'spores';
 
   return (
     <div
@@ -794,12 +889,16 @@ export const ParallaxForegroundOverlay = memo(function ParallaxForegroundOverlay
       <div
         className="absolute inset-0"
         style={{
-          background: isForest
-            ? `linear-gradient(180deg, rgba(6, 36, 26, 0.28) 0%, ${ambientTint} 28%, rgba(6, 28, 22, 0.04) 80%, rgba(4, 18, 14, 0.34) 100%)`
-            : `linear-gradient(180deg, rgba(16, 28, 62, 0.22) 0%, ${ambientTint} 24%, rgba(8, 13, 24, 0) 82%, rgba(7, 11, 22, 0.26) 100%)`,
-          boxShadow: isForest
-            ? 'inset 0 0 58px rgba(4, 20, 16, 0.5)'
-            : 'inset 0 0 46px rgba(7, 11, 22, 0.42)',
+          background: isDungeon
+            ? `linear-gradient(180deg, rgba(2, 12, 12, 0.42) 0%, ${ambientTint} 26%, rgba(4, 24, 22, 0.08) 76%, rgba(2, 10, 10, 0.5) 100%)`
+            : isForest
+              ? `linear-gradient(180deg, rgba(6, 36, 26, 0.28) 0%, ${ambientTint} 28%, rgba(6, 28, 22, 0.04) 80%, rgba(4, 18, 14, 0.34) 100%)`
+              : `linear-gradient(180deg, rgba(16, 28, 62, 0.22) 0%, ${ambientTint} 24%, rgba(8, 13, 24, 0) 82%, rgba(7, 11, 22, 0.26) 100%)`,
+          boxShadow: isDungeon
+            ? 'inset 0 0 84px rgba(2, 10, 12, 0.72)'
+            : isForest
+              ? 'inset 0 0 58px rgba(4, 20, 16, 0.5)'
+              : 'inset 0 0 46px rgba(7, 11, 22, 0.42)',
         }}
       />
 

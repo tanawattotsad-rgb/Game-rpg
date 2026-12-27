@@ -608,6 +608,19 @@ export const ITEM_CATALOG: GameItemDefinition[] = [
     stackable: false,
     statBonuses: {hp: 55, mp: 35, atk: 20, def: 18},
   },
+  {
+    id: 'item-sanctum-relic',
+    nameThai: 'ศิลารากมรกตศักดิ์สิทธิ์',
+    nameEnglish: 'Emerald Sanctum Relic',
+    iconType: 'guardian_crest',
+    category: 'accessory',
+    equipSlot: 'accessory',
+    allowedClasses: ['warrior', 'mage', 'archer', 'healer'],
+    descriptionThai: 'โบราณวัตถุระดับ Epic ประจำวิหารรากมรกต มอบพลังชีวิต มานา โจมตี และป้องกันเหนือระดับ',
+    rarity: 'Epic',
+    stackable: false,
+    statBonuses: {hp: 85, mp: 50, atk: 28, def: 24},
+  },
 ];
 
 export const ITEM_BY_ID = new Map<string, GameItemDefinition>(
@@ -778,6 +791,10 @@ export const QUEST_INVENTORY_GRANTS: Record<
   'quest-forest-03': [
     {itemId: 'item-ancient-seed', quantity: 1},
     {itemId: 'mat-star-crystal', quantity: 2},
+  ],
+  'quest-sanctum-01': [
+    {itemId: 'item-sanctum-relic', quantity: 1},
+    {itemId: 'mat-star-crystal', quantity: 4},
   ],
 };
 

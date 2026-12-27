@@ -133,6 +133,34 @@ export const MONSTER_SPRITE_SPECS: Record<MonsterId, MonsterSpriteSpec> = {
     frameCounts: {idle: 2, walk: 3, telegraph: 2, attack: 2, hit: 1, dead: 1},
     frameDurationMs: {idle: 460, walk: 195, telegraph: 165, attack: 135, hit: 175, dead: 660},
   },
+  sanctum_sentinel: {
+    id: 'sanctum_sentinel',
+    frameWidth: 36,
+    frameHeight: 40,
+    anchorX: 18,
+    anchorY: 37,
+    isBoss: false,
+    renderScale: 1.18,
+    attackVfx: 'slash',
+    dissolvePalette: ['#0F172A', '#1E293B', '#0F766E', '#2DD4BF', '#99F6E4', '#F5B82E'],
+    accentHex: '#2DD4BF',
+    frameCounts: {idle: 2, walk: 3, telegraph: 2, attack: 2, hit: 1, dead: 1},
+    frameDurationMs: {idle: 430, walk: 160, telegraph: 170, attack: 120, hit: 160, dead: 520},
+  },
+  emerald_archon: {
+    id: 'emerald_archon',
+    frameWidth: 56,
+    frameHeight: 56,
+    anchorX: 28,
+    anchorY: 53,
+    isBoss: true,
+    renderScale: 1.6,
+    attackVfx: 'boss_slam',
+    dissolvePalette: ['#022C22', '#0D9488', '#2DD4BF', '#10B981', '#F5B82E', '#FEF08A', '#FFFFFF'],
+    accentHex: '#F5B82E',
+    frameCounts: {idle: 2, walk: 3, telegraph: 2, attack: 2, hit: 1, dead: 1},
+    frameDurationMs: {idle: 440, walk: 185, telegraph: 160, attack: 130, hit: 175, dead: 680},
+  },
 };
 
 export interface CachedSpriteSheet {
@@ -1044,6 +1072,225 @@ function drawAncientTreantFrame(
   }
 }
 
+// ---------------------------------------------------------------------------
+// 8. SANCTUM SENTINEL (36x40) — Armored emerald-stone guardian knight with halberd
+// ---------------------------------------------------------------------------
+function drawSanctumSentinelFrame(
+  ctx: CanvasRenderingContext2D,
+  state: MonsterSpriteAnimState,
+  frame: number,
+) {
+  if (state === 'dead') {
+    drawGroundShadow(ctx, 18, 36, 14, 0.36);
+    px(ctx, 5, 30, 26, 7, OUTLINE);
+    px(ctx, 6, 31, 14, 5, '#334155');
+    px(ctx, 19, 32, 11, 4, '#0F766E');
+    px(ctx, 11, 33, 5, 2, '#2DD4BF');
+    px(ctx, 22, 32, 4, 2, '#F5B82E');
+    return;
+  }
+
+  let bobY = state === 'idle' && frame === 1 ? 1 : 0;
+  let leanX = 0;
+  let legShift = 0;
+  let weaponLift = 0;
+  let weaponFwd = 0;
+  const hot = state === 'telegraph' || state === 'attack';
+
+  if (state === 'walk') {
+    legShift = frame === 0 ? -2 : frame === 1 ? 2 : 0;
+    bobY = frame === 1 ? -1 : 0;
+  } else if (state === 'telegraph') {
+    weaponLift = -6 - frame;
+    leanX = 2;
+  } else if (state === 'attack') {
+    leanX = frame === 0 ? -4 : -2;
+    weaponFwd = frame === 0 ? -5 : -2;
+    weaponLift = frame === 0 ? 4 : 2;
+  } else if (state === 'hit') {
+    leanX = 3;
+    bobY = -1;
+  }
+
+  const cx = 18 + leanX;
+  const by = 37 + bobY;
+  drawGroundShadow(ctx, 18, 37, 12, 0.58);
+
+  // Armored greaves
+  px(ctx, cx - 6 + legShift, by - 10, 5, 10, OUTLINE);
+  px(ctx, cx + 1 - legShift, by - 10, 5, 10, OUTLINE);
+  px(ctx, cx - 5 + legShift, by - 9, 3, 8, '#334155');
+  px(ctx, cx + 2 - legShift, by - 9, 3, 8, '#334155');
+  px(ctx, cx - 5 + legShift, by - 4, 3, 2, '#0F766E');
+  px(ctx, cx + 2 - legShift, by - 4, 3, 2, '#0F766E');
+
+  // Heavy stone-jade breastplate & gold trim
+  px(ctx, cx - 8, by - 24, 16, 15, OUTLINE);
+  px(ctx, cx - 7, by - 23, 14, 13, '#1E293B');
+  px(ctx, cx - 6, by - 22, 12, 9, '#334155');
+  px(ctx, cx - 5, by - 21, 10, 3, '#475569');
+  // Glowing teal rune crest on chest
+  px(ctx, cx - 2, by - 20, 4, 6, '#0F766E');
+  px(ctx, cx - 1, by - 19, 2, 4, hot ? '#FEF08A' : '#2DD4BF');
+  px(ctx, cx - 7, by - 12, 14, 2, '#F5B82E');
+
+  // Broad shoulder pauldrons
+  px(ctx, cx - 12, by - 25, 6, 8, OUTLINE);
+  px(ctx, cx + 6, by - 25, 6, 8, OUTLINE);
+  px(ctx, cx - 11, by - 24, 4, 6, '#0F766E');
+  px(ctx, cx + 7, by - 24, 4, 6, '#0F766E');
+  px(ctx, cx - 11, by - 24, 4, 2, '#F5B82E');
+  px(ctx, cx + 7, by - 24, 4, 2, '#F5B82E');
+
+  // Crested guardian helm & glowing visor
+  px(ctx, cx - 1, by - 38, 3, 5, '#F5B82E');
+  px(ctx, cx - 6, by - 34, 12, 11, OUTLINE);
+  px(ctx, cx - 5, by - 33, 10, 9, '#334155');
+  px(ctx, cx - 4, by - 33, 8, 2, '#64748B');
+  px(ctx, cx - 4, by - 29, 8, 3, '#0B0E1D');
+  px(ctx, cx - 3, by - 28, 6, 1, hot ? '#EF4444' : '#5EEAD4');
+  px(ctx, cx - 2, by - 28, 2, 1, '#FFFFFF');
+
+  // Tower Aegis Shield (right side)
+  px(ctx, cx + 7, by - 22, 7, 15, OUTLINE);
+  px(ctx, cx + 8, by - 21, 5, 13, '#0F766E');
+  px(ctx, cx + 9, by - 19, 3, 9, '#2DD4BF');
+  px(ctx, cx + 10, by - 17, 1, 5, '#F5B82E');
+
+  // Jade Crystal Halberd (left side, raised during telegraph)
+  const hx = cx - 13 + weaponFwd;
+  const hy = by - 30 + weaponLift;
+  px(ctx, hx, hy + 2, 2, 25, '#451A03');
+  px(ctx, hx - 3, hy - 3, 6, 10, OUTLINE);
+  px(ctx, hx - 2, hy - 2, 4, 8, hot ? '#FEF08A' : '#2DD4BF');
+  px(ctx, hx - 1, hy - 1, 2, 6, '#FFFFFF');
+}
+
+// ---------------------------------------------------------------------------
+// 9. EMERALD ARCHON BOSS (56x56) — Crowned temple archon, crystal wings, gold halo
+// ---------------------------------------------------------------------------
+function drawEmeraldArchonFrame(
+  ctx: CanvasRenderingContext2D,
+  state: MonsterSpriteAnimState,
+  frame: number,
+) {
+  if (state === 'dead') {
+    drawGroundShadow(ctx, 28, 51, 24, 0.34);
+    px(ctx, 6, 38, 44, 13, OUTLINE);
+    px(ctx, 8, 40, 40, 10, '#022C22');
+    px(ctx, 11, 39, 34, 5, '#0F766E');
+    px(ctx, 19, 38, 18, 4, '#F5B82E');
+    px(ctx, 24, 42, 8, 4, '#5EEAD4');
+    return;
+  }
+
+  let bobY = state === 'idle' ? (frame === 1 ? -2 : 0) : 0;
+  let leanX = 0;
+  let wingSpread = state === 'idle' ? (frame === 1 ? 1 : 0) : 0;
+  let armLift = 0;
+  let coreHot = false;
+
+  if (state === 'walk') {
+    bobY = frame === 1 ? -3 : -1;
+    wingSpread = frame === 1 ? 2 : 0;
+  } else if (state === 'telegraph') {
+    coreHot = true;
+    bobY = -3;
+    wingSpread = 3;
+    armLift = -10 - frame * 2;
+    leanX = 1;
+  } else if (state === 'attack') {
+    coreHot = true;
+    leanX = frame === 0 ? -4 : -2;
+    armLift = frame === 0 ? 7 : 3;
+    wingSpread = 2;
+  } else if (state === 'hit') {
+    leanX = 3;
+    bobY = 1;
+  }
+
+  const cx = 28 + leanX;
+  const by = 52 + bobY;
+  drawGroundShadow(ctx, 28, 52, 22, 0.6);
+
+  // Floating Golden Crown Halo behind head
+  const haloCol = coreHot ? '#EF4444' : '#F5B82E';
+  px(ctx, cx - 14, by - 51, 28, 3, OUTLINE);
+  px(ctx, cx - 13, by - 50, 26, 1, haloCol);
+  px(ctx, cx - 11, by - 53, 4, 3, '#FEF08A');
+  px(ctx, cx + 7, by - 53, 4, 3, '#FEF08A');
+  px(ctx, cx - 2, by - 55, 4, 5, '#FEF08A');
+
+  // Floating Jade Crystal Prism Wings
+  const lw = cx - 26 - wingSpread;
+  const rw = cx + 16 + wingSpread;
+  px(ctx, lw, by - 42, 10, 24, OUTLINE);
+  px(ctx, lw + 1, by - 41, 8, 22, '#065F46');
+  px(ctx, lw + 2, by - 39, 6, 16, coreHot ? '#FDE68A' : '#2DD4BF');
+  px(ctx, lw + 3, by - 37, 3, 10, '#FFFFFF');
+  px(ctx, lw + 2, by - 19, 6, 2, '#F5B82E');
+
+  px(ctx, rw, by - 42, 10, 24, OUTLINE);
+  px(ctx, rw + 1, by - 41, 8, 22, '#065F46');
+  px(ctx, rw + 2, by - 39, 6, 16, coreHot ? '#FDE68A' : '#2DD4BF');
+  px(ctx, rw + 4, by - 37, 3, 10, '#FFFFFF');
+  px(ctx, rw + 2, by - 19, 6, 2, '#F5B82E');
+
+  // Floating Lower Robe / Root Taper
+  px(ctx, cx - 14, by - 18, 28, 15, OUTLINE);
+  px(ctx, cx - 13, by - 17, 26, 12, '#022C22');
+  px(ctx, cx - 10, by - 16, 20, 10, '#065F46');
+  px(ctx, cx - 5, by - 15, 10, 12, '#F5B82E');
+  px(ctx, cx - 3, by - 14, 6, 10, '#0D9488');
+
+  // Royal Emerald-Gold Torso Armor
+  px(ctx, cx - 15, by - 36, 30, 20, OUTLINE);
+  px(ctx, cx - 14, by - 35, 28, 18, '#022C22');
+  px(ctx, cx - 12, by - 34, 24, 15, '#0F766E');
+  px(ctx, cx - 12, by - 34, 24, 3, '#F5B82E');
+  px(ctx, cx - 12, by - 20, 24, 3, '#F5B82E');
+
+  // Sculpted Gold Pauldrons
+  px(ctx, cx - 20, by - 36, 8, 11, OUTLINE);
+  px(ctx, cx + 12, by - 36, 8, 11, OUTLINE);
+  px(ctx, cx - 19, by - 35, 6, 9, '#F5B82E');
+  px(ctx, cx + 13, by - 35, 6, 9, '#F5B82E');
+  px(ctx, cx - 18, by - 34, 4, 4, '#FEF08A');
+  px(ctx, cx + 14, by - 34, 4, 4, '#FEF08A');
+
+  // Radiant Sanctum Core Gem
+  px(ctx, cx - 6, by - 31, 12, 12, OUTLINE);
+  px(ctx, cx - 5, by - 30, 10, 10, coreHot ? '#7F1D1D' : '#022C22');
+  px(ctx, cx - 4, by - 29, 8, 8, coreHot ? '#EF4444' : '#2DD4BF');
+  px(ctx, cx - 2, by - 27, 4, 4, coreHot ? '#FEF08A' : '#FFFFFF');
+
+  // Archon Horned Mask & Piercing Eyes
+  px(ctx, cx - 11, by - 46, 22, 12, OUTLINE);
+  px(ctx, cx - 10, by - 45, 20, 10, '#1C1917');
+  px(ctx, cx - 8, by - 44, 16, 4, '#F5B82E');
+  const eyeCol = coreHot ? '#EF4444' : '#5EEAD4';
+  px(ctx, cx - 7, by - 40, 5, 3, OUTLINE);
+  px(ctx, cx + 2, by - 40, 5, 3, OUTLINE);
+  px(ctx, cx - 6, by - 39, 3, 2, eyeCol);
+  px(ctx, cx + 3, by - 39, 3, 2, eyeCol);
+  px(ctx, cx - 5, by - 39, 1, 1, '#FFFFFF');
+  px(ctx, cx + 4, by - 39, 1, 1, '#FFFFFF');
+
+  // Floating Crystal Gauntlets + Scythe Arc
+  const fy = by - 21 + armLift;
+  px(ctx, cx - 23, fy, 8, 10, OUTLINE);
+  px(ctx, cx - 22, fy + 1, 6, 8, '#0F766E');
+  px(ctx, cx - 21, fy + 2, 4, 3, coreHot ? '#FEF08A' : '#5EEAD4');
+
+  px(ctx, cx + 15, fy, 8, 10, OUTLINE);
+  px(ctx, cx + 16, fy + 1, 6, 8, '#0F766E');
+  px(ctx, cx + 17, fy + 2, 4, 3, coreHot ? '#FEF08A' : '#5EEAD4');
+  if (coreHot) {
+    px(ctx, cx - 26, fy - 4, 5, 16, '#F5B82E');
+    px(ctx, cx - 25, fy - 3, 3, 14, '#FEF08A');
+  }
+}
+
 function drawMonsterFrame(
   ctx: CanvasRenderingContext2D,
   monsterId: MonsterId,
@@ -1071,6 +1318,12 @@ function drawMonsterFrame(
       break;
     case 'ancient_treant':
       drawAncientTreantFrame(ctx, state, frame);
+      break;
+    case 'sanctum_sentinel':
+      drawSanctumSentinelFrame(ctx, state, frame);
+      break;
+    case 'emerald_archon':
+      drawEmeraldArchonFrame(ctx, state, frame);
       break;
   }
 }

@@ -94,6 +94,20 @@ const EMERALD_FIREFLIES = [
   {left: '29%', top: '82%', delay: '3.1s', size: 3},
 ] as const;
 
+/** Precomputed crystal spores for Emerald Sanctum dungeon (10 particles, GPU-lightweight) */
+const SANCTUM_SPORES = [
+  {left: '12%', top: '20%', delay: '0s', size: 4, color: '#5EEAD4'},
+  {left: '26%', top: '72%', delay: '1.2s', size: 3, color: '#FDE68A'},
+  {left: '38%', top: '34%', delay: '2.4s', size: 4, color: '#2DD4BF'},
+  {left: '51%', top: '64%', delay: '0.8s', size: 3, color: '#FDE68A'},
+  {left: '63%', top: '28%', delay: '3.1s', size: 4, color: '#6EE7B7'},
+  {left: '72%', top: '78%', delay: '1.7s', size: 3, color: '#5EEAD4'},
+  {left: '80%', top: '38%', delay: '3.9s', size: 4, color: '#F5B82E'},
+  {left: '88%', top: '62%', delay: '2.1s', size: 3, color: '#2DD4BF'},
+  {left: '19%', top: '48%', delay: '2.9s', size: 3, color: '#6EE7B7'},
+  {left: '93%', top: '26%', delay: '0.5s', size: 3, color: '#FDE68A'},
+] as const;
+
 interface WorldMapProps {
   mapId?: MapId;
   playerPos: WorldPositionState;
@@ -389,6 +403,10 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
             gridTemplateColumns: `repeat(${mapDef.cols}, ${TILE_PIXEL_SIZE}px)`,
             gridTemplateRows: `repeat(${mapDef.rows}, ${TILE_PIXEL_SIZE}px)`,
             zIndex: 1,
+            filter:
+              mapDef.id === 'emerald_sanctum'
+                ? 'brightness(0.74) saturate(0.92) hue-rotate(12deg) contrast(1.08)'
+                : undefined,
           }}
         >
           {mapDef.grid.map((row, rowIdx) =>
@@ -561,13 +579,15 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
               </div>
               <div
                 className={`relative transition-transform ${
-                  monster.id === 'ancient_treant'
+                  monster.id === 'ancient_treant' || monster.id === 'emerald_archon'
                     ? 'w-12 h-12'
-                    : monster.id === 'wolf'
-                      ? 'w-[45px] h-9'
-                      : monster.id === 'skeleton'
-                        ? 'w-9 h-[40px]'
-                        : 'w-10 h-10'
+                    : monster.id === 'sanctum_sentinel'
+                      ? 'w-10 h-11'
+                      : monster.id === 'wolf'
+                        ? 'w-[45px] h-9'
+                        : monster.id === 'skeleton'
+                          ? 'w-9 h-[40px]'
+                          : 'w-10 h-10'
                 } ${isNear ? 'scale-110' : 'group-hover:scale-105'}`}
               >
                 <MonsterPixelSprite
@@ -626,34 +646,50 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         style={{zIndex: 565}}
         aria-hidden="true"
       >
-        {mapDef.theme?.particleKind === 'fireflies'
-          ? EMERALD_FIREFLIES.map((fly, i) => (
+        {mapDef.theme?.particleKind === 'spores'
+          ? SANCTUM_SPORES.map((spore, i) => (
               <span
-                key={`ff-${i}`}
-                className="world-firefly-drift absolute bg-[#A7F3D0]"
+                key={`sp-${i}`}
+                className="world-firefly-drift absolute"
                 style={{
-                  left: fly.left,
-                  top: fly.top,
-                  width: `${fly.size}px`,
-                  height: `${fly.size}px`,
-                  animationDelay: fly.delay,
-                  boxShadow: '0 0 6px #6EE7B7',
+                  left: spore.left,
+                  top: spore.top,
+                  width: `${spore.size}px`,
+                  height: `${spore.size}px`,
+                  backgroundColor: spore.color,
+                  animationDelay: spore.delay,
+                  boxShadow: `0 0 7px ${spore.color}`,
                 }}
               />
             ))
-          : AMBIENT_MOTES.map((mote, i) => (
-              <span
-                key={`mote-${i}`}
-                className="world-ambient-mote absolute bg-[#FEF08A]/55"
-                style={{
-                  left: mote.left,
-                  top: mote.top,
-                  width: `${mote.size}px`,
-                  height: `${mote.size}px`,
-                  animationDelay: mote.delay,
-                }}
-              />
-            ))}
+          : mapDef.theme?.particleKind === 'fireflies'
+            ? EMERALD_FIREFLIES.map((fly, i) => (
+                <span
+                  key={`ff-${i}`}
+                  className="world-firefly-drift absolute bg-[#A7F3D0]"
+                  style={{
+                    left: fly.left,
+                    top: fly.top,
+                    width: `${fly.size}px`,
+                    height: `${fly.size}px`,
+                    animationDelay: fly.delay,
+                    boxShadow: '0 0 6px #6EE7B7',
+                  }}
+                />
+              ))
+            : AMBIENT_MOTES.map((mote, i) => (
+                <span
+                  key={`mote-${i}`}
+                  className="world-ambient-mote absolute bg-[#FEF08A]/55"
+                  style={{
+                    left: mote.left,
+                    top: mote.top,
+                    width: `${mote.size}px`,
+                    height: `${mote.size}px`,
+                    animationDelay: mote.delay,
+                  }}
+                />
+              ))}
       </div>
     </div>
   );

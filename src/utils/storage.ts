@@ -4,6 +4,7 @@ import type {
   BattleCompletionRecord,
   CharacterClassId,
   CombatSaveData,
+  DungeonSaveData,
   EnhancementActionResult,
   EnhancementAttemptRecord,
   EnhancementSaveData,
@@ -35,6 +36,7 @@ import type {
   WorldSaveData,
 } from '../types/rpg';
 import {getMonsterById, MONSTERS} from '../data/combatData';
+import {findDungeonByBossMonsterId} from '../data/worldMapData';
 import {
   clampEnhancementLevel,
   formatEnhancedItemName,
@@ -2687,6 +2689,50 @@ export function sellShopItemAndSave(
   };
 }
 
+function createEmptyDungeonSave(): DungeonSaveData {
+  return {
+    clearedDungeonIds: [],
+    processedClearRunIds: [],
+    clearCountsByDungeonId: {},
+    lastClearedAtByDungeonId: {},
+  };
+}
+
+function sanitizeDungeonSave(raw: unknown): DungeonSaveData {
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyDungeonSave();
+  }
+  const obj = raw as Partial<DungeonSaveData>;
+  const clearedDungeonIds = Array.isArray(obj.clearedDungeonIds)
+    ? Array.from(new Set(obj.clearedDungeonIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)))
+    : [];
+  const processedClearRunIds = Array.isArray(obj.processedClearRunIds)
+    ? Array.from(new Set(obj.processedClearRunIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))).slice(0, 200)
+    : [];
+  const clearCountsByDungeonId: Record<string, number> = {};
+  if (obj.clearCountsByDungeonId && typeof obj.clearCountsByDungeonId === 'object') {
+    for (const [k, v] of Object.entries(obj.clearCountsByDungeonId)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        clearCountsByDungeonId[k] = Math.floor(v);
+      }
+    }
+  }
+  const lastClearedAtByDungeonId: Record<string, string> = {};
+  if (obj.lastClearedAtByDungeonId && typeof obj.lastClearedAtByDungeonId === 'object') {
+    for (const [k, v] of Object.entries(obj.lastClearedAtByDungeonId)) {
+      if (typeof v === 'string' && !Number.isNaN(Date.parse(v))) {
+        lastClearedAtByDungeonId[k] = v;
+      }
+    }
+  }
+  return {
+    clearedDungeonIds,
+    processedClearRunIds,
+    clearCountsByDungeonId,
+    lastClearedAtByDungeonId,
+  };
+}
+
 function createEmptyMonsterDefeatedMap(): Record<MonsterId, number> {
   return {
     slime: 0,
@@ -2696,6 +2742,8 @@ function createEmptyMonsterDefeatedMap(): Record<MonsterId, number> {
     forest_guardian: 0,
     moss_sprite: 0,
     ancient_treant: 0,
+    sanctum_sentinel: 0,
+    emerald_archon: 0,
   };
 }
 
@@ -2715,6 +2763,7 @@ export function createDefaultCombatSave(
     totalCombatXpEarned: 0,
     totalCombatGoldEarned: 0,
     battleHistory: [],
+    dungeonSave: createEmptyDungeonSave(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -2847,6 +2896,7 @@ function sanitizeCombatSave(
     totalCombatXpEarned,
     totalCombatGoldEarned,
     battleHistory: cleanHistory,
+    dungeonSave: sanitizeDungeonSave(raw.dungeonSave),
     updatedAt:
       typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
         ? raw.updatedAt
@@ -2965,6 +3015,9 @@ export function recordBattleOutcomeAndSave(params: {
   nextInventory: InventorySaveData;
   nextWorldSave: WorldSaveData;
   nextPlayerGold: number;
+  dungeonClearedId?: string | null;
+  dungeonNameThai?: string | null;
+  isFirstDungeonClear?: boolean;
   record?: BattleCompletionRecord;
 } {
   const {
@@ -3156,11 +3209,41 @@ export function recordBattleOutcomeAndSave(params: {
     completedAt: nowIso,
   };
 
+  const prevDungeonSave = sanitizeDungeonSave(currentCombatSave.dungeonSave);
+  let nextDungeonSave: DungeonSaveData = prevDungeonSave;
+  let dungeonClearedId: string | null = null;
+  let dungeonNameThai: string | null = null;
+  let isFirstDungeonClear = false;
+
+  if (isVictory) {
+    const clearedDungeon = findDungeonByBossMonsterId(monster.id);
+    if (clearedDungeon && !prevDungeonSave.processedClearRunIds.includes(battleId)) {
+      dungeonClearedId = clearedDungeon.id;
+      dungeonNameThai = clearedDungeon.nameThai;
+      isFirstDungeonClear = !prevDungeonSave.clearedDungeonIds.includes(clearedDungeon.id);
+      nextDungeonSave = {
+        clearedDungeonIds: isFirstDungeonClear
+          ? [...prevDungeonSave.clearedDungeonIds, clearedDungeon.id]
+          : prevDungeonSave.clearedDungeonIds,
+        processedClearRunIds: [battleId, ...prevDungeonSave.processedClearRunIds].slice(0, 200),
+        clearCountsByDungeonId: {
+          ...prevDungeonSave.clearCountsByDungeonId,
+          [clearedDungeon.id]: (prevDungeonSave.clearCountsByDungeonId[clearedDungeon.id] ?? 0) + 1,
+        },
+        lastClearedAtByDungeonId: {
+          ...prevDungeonSave.lastClearedAtByDungeonId,
+          [clearedDungeon.id]: nowIso,
+        },
+      };
+    }
+  }
+
   const nextCombatSave = saveCombatSaveState(
     {
       ...currentCombatSave,
       processedBattleIds: [battleId, ...currentCombatSave.processedBattleIds],
       battleHistory: [record, ...currentCombatSave.battleHistory],
+      dungeonSave: nextDungeonSave,
     },
     character,
   );
@@ -3196,6 +3279,9 @@ export function recordBattleOutcomeAndSave(params: {
       nextCombatSave,
       enhancementSave,
     ),
+    dungeonClearedId,
+    dungeonNameThai,
+    isFirstDungeonClear,
     record,
   };
 }

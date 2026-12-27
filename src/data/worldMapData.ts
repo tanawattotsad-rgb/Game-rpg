@@ -1,4 +1,5 @@
 import type {
+  DungeonDefinition,
   MapId,
   MapPortal,
   MapThemeConfig,
@@ -14,6 +15,8 @@ export const WORLD_COLS = 24;
 export const WORLD_ROWS = 18;
 export const EMERALD_FOREST_COLS = 28;
 export const EMERALD_FOREST_ROWS = 20;
+export const EMERALD_SANCTUM_COLS = 20;
+export const EMERALD_SANCTUM_ROWS = 16;
 export const TILE_PIXEL_SIZE = 48;
 export const PORTAL_INTERACT_RADIUS = 1.35;
 
@@ -93,6 +96,35 @@ export const EMERALD_FOREST_DEFAULT_SPAWN: WorldPositionState = {
   direction: 'right',
 };
 
+const RAW_EMERALD_SANCTUM_ROWS = [
+  'TTTTTTTTTTTTTTTTTTTT',
+  'TTGGGGGGGGGWWGGGGGTT',
+  'TTGGFGGTTGGWWGGFGGTT',
+  'TTGGGGGGGGGWWGGGGGTT',
+  'TTGGGRRRRRRWWGGGGGTT',
+  'TTGGGRGGGGGWWRRRGGTT',
+  'TTGGGRGGGGGWWRGRGGTT',
+  'TTRRRRRRRRRBBRGRRRTT',
+  'TTRRRRRRRRRBBRFFRRTT',
+  'TTGGGRGGGGGWWRGRGGTT',
+  'TTGGGRGGGGGWWRRRGGTT',
+  'TTGGGRRRRRRWWGGGGGTT',
+  'TTGGGGGGGGGWWGGGGGTT',
+  'TTGGFGGTTGGWWGGFGGTT',
+  'TTGGGGGGGGGWWGGGGGTT',
+  'TTTTTTTTTTTTTTTTTTTT',
+];
+
+export const EMERALD_SANCTUM_GRID: TileType[][] = RAW_EMERALD_SANCTUM_ROWS.map((row) =>
+  row.split('').map((ch) => CHAR_TO_TILE[ch] ?? 'grass'),
+);
+
+export const EMERALD_SANCTUM_DEFAULT_SPAWN: WorldPositionState = {
+  x: 4,
+  y: 8,
+  direction: 'right',
+};
+
 const STARTER_VILLAGE_THEME: MapThemeConfig = {
   ambientTint: 'rgba(254, 240, 138, 0.04)',
   fogGlowColor: 'rgba(254, 240, 138, 0.11)',
@@ -121,6 +153,22 @@ const EMERALD_FOREST_THEME: MapThemeConfig = {
   canopySilhouetteColor: '#061F17',
   sunbeamColor: '#6EE7B7',
   sunbeamOpacity: 0.11,
+  portalAccentHex: '#F5B82E',
+  portalGlowRgb: '245, 184, 46',
+};
+
+const EMERALD_SANCTUM_THEME: MapThemeConfig = {
+  ambientTint: 'rgba(6, 78, 59, 0.22)',
+  fogGlowColor: 'rgba(45, 212, 191, 0.2)',
+  particleKind: 'spores',
+  skyGradient:
+    'linear-gradient(180deg, #030B0D 0%, #061A18 40%, #092622 72%, #051614 100%)',
+  mountainColor: '#071E1B',
+  hillFarColor: '#0A2923',
+  hillNearColor: '#061B17',
+  canopySilhouetteColor: '#03120F',
+  sunbeamColor: '#2DD4BF',
+  sunbeamOpacity: 0.08,
   portalAccentHex: '#F5B82E',
   portalGlowRgb: '245, 184, 46',
 };
@@ -191,6 +239,29 @@ const EMERALD_FOREST_ZONES: MapZoneDef[] = [
   },
 ];
 
+const EMERALD_SANCTUM_ZONES: MapZoneDef[] = [
+  {
+    id: 'sanctum-entrance',
+    labelThai: 'โถงทางเข้าวิหารรากมรกต',
+    match: (tx) => tx <= 5,
+  },
+  {
+    id: 'sanctum-bridge',
+    labelThai: 'สะพานศิลาคริสตัล',
+    match: (tx, ty) => tx >= 10 && tx <= 12 && ty >= 6 && ty <= 9,
+  },
+  {
+    id: 'sanctum-throne',
+    labelThai: 'โถงบัลลังก์รากมรกต',
+    match: (tx) => tx >= 13,
+  },
+  {
+    id: 'sanctum-guard-hall',
+    labelThai: 'โถงหน้าสะพานมรกต',
+    match: () => true,
+  },
+];
+
 export const MAP_REGISTRY: Record<MapId, WorldMapDefinition> = {
   starter_village: {
     id: 'starter_village',
@@ -235,10 +306,60 @@ export const MAP_REGISTRY: Record<MapId, WorldMapDefinition> = {
         targetDirection: 'left',
         labelThai: 'กลับหมู่บ้านเริ่มต้น',
       },
+      {
+        id: 'portal-forest-to-sanctum',
+        x: 24,
+        y: 6,
+        targetMapId: 'emerald_sanctum',
+        targetX: 4,
+        targetY: 8,
+        targetDirection: 'right',
+        labelThai: 'ลงวิหารรากมรกต',
+      },
     ],
     theme: EMERALD_FOREST_THEME,
   },
+  emerald_sanctum: {
+    id: 'emerald_sanctum',
+    nameThai: 'วิหารรากมรกต',
+    nameEnglish: 'Emerald Sanctum',
+    cols: EMERALD_SANCTUM_COLS,
+    rows: EMERALD_SANCTUM_ROWS,
+    grid: EMERALD_SANCTUM_GRID,
+    defaultSpawn: EMERALD_SANCTUM_DEFAULT_SPAWN,
+    zones: EMERALD_SANCTUM_ZONES,
+    portals: [
+      {
+        id: 'portal-sanctum-to-forest',
+        x: 2,
+        y: 8,
+        targetMapId: 'emerald_forest',
+        targetX: 22,
+        targetY: 6,
+        targetDirection: 'left',
+        labelThai: 'กลับป่ามรกตโบราณ',
+      },
+    ],
+    theme: EMERALD_SANCTUM_THEME,
+  },
 };
+
+export const DUNGEON_DEFINITIONS: Record<'emerald_sanctum', DungeonDefinition> = {
+  emerald_sanctum: {
+    id: 'emerald_sanctum',
+    mapId: 'emerald_sanctum',
+    nameThai: 'วิหารรากมรกต',
+    nameEnglish: 'Emerald Sanctum',
+    recommendedLevel: 9,
+    bossMonsterId: 'emerald_archon',
+    guardMonsterIds: ['sanctum_sentinel'],
+    clearRewardItemId: 'item-sanctum-relic',
+  },
+};
+
+export function findDungeonByBossMonsterId(monsterId: string): DungeonDefinition | undefined {
+  return Object.values(DUNGEON_DEFINITIONS).find((d) => d.bossMonsterId === monsterId);
+}
 
 export function findPortalAt(
   x: number,

@@ -379,6 +379,38 @@ export const STARTER_QUESTS: QuestDefinition[] = [
       },
     },
   },
+  {
+    id: 'quest-sanctum-01',
+    titleThai: 'พิชิตวิหารรากมรกต',
+    titleEnglish: 'Conquer Emerald Sanctum',
+    descriptionThai:
+      'ลงสู่ดันเจียนวิหารรากมรกตผ่านประตูวาร์ปทางตะวันออกเฉียงเหนือของป่ามรกต ปราบองครักษ์วิหารและบอสจอมผู้พิทักษ์รากมรกต',
+    difficulty: 'Hard',
+    type: 'combat',
+    conditionSummaryThai:
+      'สำรวจ โถงบัลลังก์รากมรกต, ปราบ Sanctum Sentinel 1 ตัว และ Emerald Archon (Boss) 1 ตัว',
+    giverNpcId: 'druid',
+    prerequisiteQuestIds: ['quest-forest-03'],
+    conditions: {
+      requiredMonsterDefeats: [
+        {monsterId: 'sanctum_sentinel', count: 1},
+        {monsterId: 'emerald_archon', count: 1},
+      ],
+      requiredZoneLabels: ['โถงบัลลังก์รากมรกต'],
+    },
+    rewards: {
+      xp: 320,
+      gold: 350,
+      item: {
+        id: 'item-sanctum-relic',
+        nameThai: 'ศิลารากมรกตศักดิ์สิทธิ์',
+        nameEnglish: 'Emerald Sanctum Relic',
+        descriptionThai: 'โบราณวัตถุระดับ Epic ที่มอบให้แก่ผู้พิชิตดันเจียนวิหารรากมรกต',
+        rarity: 'Epic',
+        iconType: 'guardian_crest',
+      },
+    },
+  },
 ];
 
 export function getQuestById(questId: string): QuestDefinition | undefined {

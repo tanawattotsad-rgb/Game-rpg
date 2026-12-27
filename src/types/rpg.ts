@@ -27,12 +27,12 @@ export type TileType =
   | 'house_wall'
   | 'house_door';
 
-export type MapId = 'starter_village' | 'emerald_forest';
+export type MapId = 'starter_village' | 'emerald_forest' | 'emerald_sanctum';
 
 export interface MapThemeConfig {
   ambientTint: string;
   fogGlowColor: string;
-  particleKind: 'motes' | 'fireflies';
+  particleKind: 'motes' | 'fireflies' | 'spores';
   skyGradient: string;
   mountainColor: string;
   hillFarColor: string;
@@ -72,6 +72,24 @@ export interface WorldMapDefinition {
   zones: MapZoneDef[];
   portals: MapPortal[];
   theme?: MapThemeConfig;
+}
+
+export interface DungeonDefinition {
+  id: 'emerald_sanctum';
+  mapId: MapId;
+  nameThai: string;
+  nameEnglish: string;
+  recommendedLevel: number;
+  bossMonsterId: MonsterId;
+  guardMonsterIds: MonsterId[];
+  clearRewardItemId: string;
+}
+
+export interface DungeonSaveData {
+  clearedDungeonIds: string[];
+  processedClearRunIds: string[];
+  clearCountsByDungeonId: Record<string, number>;
+  lastClearedAtByDungeonId: Record<string, string>;
 }
 
 export interface WorldPositionState {
@@ -692,7 +710,9 @@ export type MonsterId =
   | 'skeleton'
   | 'forest_guardian'
   | 'moss_sprite'
-  | 'ancient_treant';
+  | 'ancient_treant'
+  | 'sanctum_sentinel'
+  | 'emerald_archon';
 
 export type MonsterDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Boss';
 
@@ -851,6 +871,7 @@ export interface CombatSaveData {
   totalCombatXpEarned: number;
   totalCombatGoldEarned: number;
   battleHistory: BattleCompletionRecord[];
+  dungeonSave?: DungeonSaveData;
   updatedAt: string;
 }
 

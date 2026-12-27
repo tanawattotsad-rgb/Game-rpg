@@ -1,10 +1,13 @@
-import {memo} from 'react';
+import {memo, useMemo} from 'react';
 import {
+  DEFAULT_MAP_ID,
+  getMapDefinition,
   STARTER_VILLAGE_GRID,
   TILE_PIXEL_SIZE,
   WORLD_COLS,
   WORLD_ROWS,
 } from '../../data/worldMapData';
+import type {MapId} from '../../types/rpg';
 
 /**
  * Shared Y-sorting scale for all 2.5D actors (Player, NPCs, Monsters, Trees, Props).
@@ -149,24 +152,32 @@ export const ELEVATED_TREE_ANCHORS: InteriorTreeAnchor[] = (() => {
  * Precomputed directional south-east 2.5D pixel shadows cast by trees and buildings
  * onto ground tiles. Rendered statically beneath all actors (zero per-frame cost).
  */
-export const WorldGroundShadows = memo(function WorldGroundShadows() {
-  const treeShadows: Array<{x: number; y: number}> = [];
-  const wallShadows: Array<{x: number; y: number}> = [];
+export const WorldGroundShadows = memo(function WorldGroundShadows({
+  mapId = DEFAULT_MAP_ID,
+}: {
+  mapId?: MapId;
+}) {
+  const mapDef = getMapDefinition(mapId);
+  const {treeShadows, wallShadows} = useMemo(() => {
+    const nextTreeShadows: Array<{x: number; y: number}> = [];
+    const nextWallShadows: Array<{x: number; y: number}> = [];
 
-  for (let row = 0; row < WORLD_ROWS; row++) {
-    for (let col = 0; col < WORLD_COLS; col++) {
-      const tile = STARTER_VILLAGE_GRID[row][col];
-      if (tile === 'tree' && row < WORLD_ROWS - 1) {
-        const southTile = STARTER_VILLAGE_GRID[row + 1][col];
-        if (southTile !== 'tree' && southTile !== 'water') {
-          treeShadows.push({x: col, y: row + 1});
+    for (let row = 0; row < mapDef.rows; row++) {
+      for (let col = 0; col < mapDef.cols; col++) {
+        const tile = mapDef.grid[row][col];
+        if (tile === 'tree' && row < mapDef.rows - 1) {
+          const southTile = mapDef.grid[row + 1][col];
+          if (southTile !== 'tree' && southTile !== 'water') {
+            nextTreeShadows.push({x: col, y: row + 1});
+          }
+        }
+        if ((tile === 'house_wall' || tile === 'house_door') && row < mapDef.rows - 1) {
+          nextWallShadows.push({x: col, y: row + 1});
         }
       }
-      if ((tile === 'house_wall' || tile === 'house_door') && row < WORLD_ROWS - 1) {
-        wallShadows.push({x: col, y: row + 1});
-      }
     }
-  }
+    return {treeShadows: nextTreeShadows, wallShadows: nextWallShadows};
+  }, [mapDef]);
 
   return (
     <div
@@ -209,28 +220,32 @@ export const WorldGroundShadows = memo(function WorldGroundShadows() {
       ))}
 
       {/* Zone Atmosphere Light Pools (warm hearth near Forge, sunlit plaza, cool forest rim) */}
-      <div
-        className="absolute"
-        style={{
-          left: `${18.2 * TILE_PIXEL_SIZE}px`,
-          top: `${11.2 * TILE_PIXEL_SIZE}px`,
-          width: `${4.8 * TILE_PIXEL_SIZE}px`,
-          height: `${3.8 * TILE_PIXEL_SIZE}px`,
-          background:
-            'radial-gradient(ellipse at center, rgba(251, 146, 60, 0.18) 0%, rgba(251, 146, 60, 0) 70%)',
-        }}
-      />
-      <div
-        className="absolute"
-        style={{
-          left: `${7.2 * TILE_PIXEL_SIZE}px`,
-          top: `${6.2 * TILE_PIXEL_SIZE}px`,
-          width: `${6.4 * TILE_PIXEL_SIZE}px`,
-          height: `${5.2 * TILE_PIXEL_SIZE}px`,
-          background:
-            'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.11) 0%, rgba(254, 240, 138, 0) 72%)',
-        }}
-      />
+      {mapDef.id === 'starter_village' && (
+        <>
+          <div
+            className="absolute"
+            style={{
+              left: `${18.2 * TILE_PIXEL_SIZE}px`,
+              top: `${11.2 * TILE_PIXEL_SIZE}px`,
+              width: `${4.8 * TILE_PIXEL_SIZE}px`,
+              height: `${3.8 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(251, 146, 60, 0.18) 0%, rgba(251, 146, 60, 0) 70%)',
+            }}
+          />
+          <div
+            className="absolute"
+            style={{
+              left: `${7.2 * TILE_PIXEL_SIZE}px`,
+              top: `${6.2 * TILE_PIXEL_SIZE}px`,
+              width: `${6.4 * TILE_PIXEL_SIZE}px`,
+              height: `${5.2 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.11) 0%, rgba(254, 240, 138, 0) 72%)',
+            }}
+          />
+        </>
+      )}
     </div>
   );
 });
@@ -239,7 +254,16 @@ export const WorldGroundShadows = memo(function WorldGroundShadows() {
  * 2.5D Raised Building Gables, Chimneys & Warm Roof Depth Accents.
  * Drawn slightly above roof tiles so rooftops read as raised multi-story structures.
  */
-export const WorldRoofAccents = memo(function WorldRoofAccents() {
+export const WorldRoofAccents = memo(function WorldRoofAccents({
+  mapId = DEFAULT_MAP_ID,
+}: {
+  mapId?: MapId;
+}) {
+  const mapDef = getMapDefinition(mapId);
+  if (mapDef.id !== 'starter_village') {
+    return null;
+  }
+
   const roofs = [
     {id: 'academy', x: 4, y: 2, w: 4, h: 2, chimneyX: 6.9},
     {id: 'guild', x: 18, y: 2, w: 3, h: 2, chimneyX: 19.9},
@@ -303,10 +327,34 @@ export const WorldRoofAccents = memo(function WorldRoofAccents() {
  * Raised 2.5D tree crowns anchored at their southern trunk line so the player
  * walks behind the swaying treetop when north of the tree and in front when south.
  */
-export const WorldElevatedTrees = memo(function WorldElevatedTrees() {
+export const WorldElevatedTrees = memo(function WorldElevatedTrees({
+  mapId = DEFAULT_MAP_ID,
+}: {
+  mapId?: MapId;
+}) {
+  const mapDef = getMapDefinition(mapId);
+  const treeAnchors = useMemo<InteriorTreeAnchor[]>(() => {
+    if (mapDef.id === 'starter_village') {
+      return ELEVATED_TREE_ANCHORS;
+    }
+    const anchors: InteriorTreeAnchor[] = [];
+    for (let row = 0; row < mapDef.rows; row++) {
+      for (let col = 0; col < mapDef.cols; col++) {
+        if (mapDef.grid[row][col] !== 'tree') continue;
+        const isInnerBorder =
+          row === 0 || row === mapDef.rows - 1 || col === 1 || col === mapDef.cols - 2;
+        const isInterior = row > 0 && row < mapDef.rows - 1 && col > 1 && col < mapDef.cols - 2;
+        if (isInterior || (isInnerBorder && (row === 0 || row === mapDef.rows - 1))) {
+          anchors.push({x: col, y: row, variant: ((col + row) % 2) as 0 | 1});
+        }
+      }
+    }
+    return anchors;
+  }, [mapDef]);
+
   return (
     <div className="pointer-events-none" aria-hidden="true">
-      {ELEVATED_TREE_ANCHORS.map((tree) => (
+      {treeAnchors.map((tree) => (
         <div
           key={`etree-${tree.x}-${tree.y}`}
           className="absolute"
@@ -483,7 +531,16 @@ function WorldPropSprite({kind}: {kind: WorldPropDef['kind']}) {
   }
 }
 
-export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer() {
+export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
+  mapId = DEFAULT_MAP_ID,
+}: {
+  mapId?: MapId;
+}) {
+  const mapDef = getMapDefinition(mapId);
+  if (mapDef.id !== 'starter_village') {
+    return null;
+  }
+
   return (
     <div className="pointer-events-none" aria-hidden="true">
       {WORLD_DECOR_PROPS.map((prop) => {

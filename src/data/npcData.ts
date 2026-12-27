@@ -1,4 +1,4 @@
-import type {NpcDefinition} from '../types/rpg';
+import type {MapId, NpcDefinition} from '../types/rpg';
 
 export const NPC_HITBOX_HALF = 0.25;
 export const NPC_INTERACT_RADIUS = 1.65;
@@ -81,11 +81,19 @@ export const VILLAGE_NPCS: NpcDefinition[] = [
   },
 ];
 
-export function findNearestInteractableNpc(px: number, py: number): NpcDefinition | null {
+export function getNpcsForMap(mapId: MapId = 'starter_village'): NpcDefinition[] {
+  return VILLAGE_NPCS.filter((npc) => (npc.mapId ?? 'starter_village') === mapId);
+}
+
+export function findNearestInteractableNpc(
+  px: number,
+  py: number,
+  mapId: MapId = 'starter_village',
+): NpcDefinition | null {
   let closest: NpcDefinition | null = null;
   let closestDist = NPC_INTERACT_RADIUS;
 
-  for (const npc of VILLAGE_NPCS) {
+  for (const npc of getNpcsForMap(mapId)) {
     const dist = Math.hypot(px - npc.x, py - npc.y);
     if (dist <= closestDist) {
       closestDist = dist;

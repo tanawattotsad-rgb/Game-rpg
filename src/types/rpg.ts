@@ -27,6 +27,37 @@ export type TileType =
   | 'house_wall'
   | 'house_door';
 
+export type MapId = 'starter_village';
+
+export interface MapPortal {
+  id: string;
+  x: number;
+  y: number;
+  targetMapId: MapId;
+  targetX: number;
+  targetY: number;
+  targetDirection: Direction;
+  labelThai: string;
+}
+
+export interface MapZoneDef {
+  id: string;
+  labelThai: string;
+  match: (x: number, y: number) => boolean;
+}
+
+export interface WorldMapDefinition {
+  id: MapId;
+  nameThai: string;
+  nameEnglish: string;
+  cols: number;
+  rows: number;
+  grid: TileType[][];
+  defaultSpawn: WorldPositionState;
+  zones: MapZoneDef[];
+  portals: MapPortal[];
+}
+
 export interface WorldPositionState {
   x: number;
   y: number;
@@ -41,6 +72,7 @@ export interface NpcDefinition {
   englishLabel: string;
   role: string;
   accentHex: string;
+  mapId?: MapId;
   x: number;
   y: number;
   facing: Direction;
@@ -49,6 +81,7 @@ export interface NpcDefinition {
 
 export interface WorldSaveData {
   version: 1;
+  mapId?: MapId;
   characterId: string;
   callsign: string;
   classId: CharacterClassId;
@@ -414,6 +447,7 @@ export interface QuestSaveData {
   inventoryItems: QuestInventoryEntry[];
   rewardHistory: QuestClaimHistoryItem[];
   visitedZones: string[];
+  visitedZoneIds?: string[];
   totalQuestXpEarned: number;
   updatedAt: string;
 }
@@ -663,6 +697,7 @@ export interface MonsterDefinition {
     quantity: number;
   };
   zoneNameThai: string;
+  mapId?: MapId;
   spawnX: number;
   spawnY: number;
   accentHex: string;

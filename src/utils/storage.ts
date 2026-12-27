@@ -16,6 +16,7 @@ import type {
   InventoryUiPreferences,
   LearningProgressData,
   LessonBlueprint,
+  MapId,
   MonsterId,
   NpcId,
   QuestClaimHistoryItem,
@@ -60,6 +61,12 @@ import {MAX_CHARACTER_LEVEL} from '../data/landingData';
 import {LEARNING_SUBJECTS} from '../data/learningData';
 import {evaluateQuestProgress, getQuestById, STARTER_QUESTS} from '../data/questData';
 import {calculateQuizXpReward, SUBJECT_QUIZZES} from '../data/quizData';
+import {
+  clampPositionToMap,
+  DEFAULT_MAP_ID,
+  getMapDefinition,
+  isValidMapId,
+} from '../data/worldMapData';
 import {
   computeCharacterProgression,
   computeEffectiveCharacterStats,
@@ -245,10 +252,14 @@ function sanitizePosition(
   candidate: unknown,
   defaultPos: WorldPositionState,
   validatePos?: (x: number, y: number) => boolean,
+  mapId: MapId = DEFAULT_MAP_ID,
 ): WorldPositionState {
   if (!candidate || typeof candidate !== 'object') {
     return defaultPos;
   }
+  const mapDef = getMapDefinition(mapId);
+  const maxX = Math.max(0, mapDef.cols - 1);
+  const maxY = Math.max(0, mapDef.rows - 1);
   const raw = candidate as {x?: unknown; y?: unknown; direction?: unknown};
   const direction =
     typeof raw.direction === 'string' &&
@@ -256,11 +267,11 @@ function sanitizePosition(
       ? (raw.direction as WorldPositionState['direction'])
       : defaultPos.direction;
   const x =
-    typeof raw.x === 'number' && Number.isFinite(raw.x) && raw.x >= 0 && raw.x <= 23
+    typeof raw.x === 'number' && Number.isFinite(raw.x) && raw.x >= 0 && raw.x <= maxX
       ? raw.x
       : defaultPos.x;
   const y =
-    typeof raw.y === 'number' && Number.isFinite(raw.y) && raw.y >= 0 && raw.y <= 17
+    typeof raw.y === 'number' && Number.isFinite(raw.y) && raw.y >= 0 && raw.y <= maxY
       ? raw.y
       : defaultPos.y;
 
@@ -270,15 +281,52 @@ function sanitizePosition(
   return {x, y, direction};
 }
 
+/**
+ * Migrates raw WorldSaveData records to support Multi-Map safely and idempotently.
+ * - Legacy saves missing mapId receive mapId: 'starter_village' while preserving position & all other fields.
+ * - Unknown or corrupted mapId falls back to 'starter_village' and its defaultSpawn while preserving progress fields.
+ * - Preserves extra fields (e.g., inventory, quests, equipment) intact if present in raw input.
+ */
+export function migrateWorldSaveData<T = Partial<WorldSaveData>>(raw: unknown): T | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const hasMapId = record.mapId !== undefined && record.mapId !== null;
+
+  if (!hasMapId) {
+    return {
+      ...record,
+      mapId: DEFAULT_MAP_ID,
+    } as T;
+  }
+
+  if (isValidMapId(record.mapId)) {
+    return {
+      ...record,
+      mapId: record.mapId,
+    } as T;
+  }
+
+  const fallbackMap = getMapDefinition(DEFAULT_MAP_ID);
+  return {
+    ...record,
+    mapId: DEFAULT_MAP_ID,
+    position: {...fallbackMap.defaultSpawn},
+  } as T;
+}
+
 export function loadWorldPosition(
   defaultPos: WorldPositionState,
   validatePos?: (x: number, y: number) => boolean,
+  mapId: MapId = DEFAULT_MAP_ID,
 ): WorldPositionState {
   try {
     const raw = window.localStorage.getItem(WORLD_KEY);
     if (!raw) return defaultPos;
     const parsed = JSON.parse(raw) as unknown;
-    return sanitizePosition(parsed, defaultPos, validatePos);
+    return sanitizePosition(parsed, defaultPos, validatePos, mapId);
   } catch {
     return defaultPos;
   }
@@ -295,10 +343,13 @@ export function saveWorldPosition(pos: WorldPositionState): void {
 export function createDefaultWorldSave(
   character: SavedCharacterRecord,
   defaultPos: WorldPositionState,
+  mapId: MapId = DEFAULT_MAP_ID,
 ): WorldSaveData {
   const prog = computeCharacterProgression(character.classId, character.xp);
+  const resolvedMapId = isValidMapId(mapId) ? mapId : DEFAULT_MAP_ID;
   return {
     version: 1,
+    mapId: resolvedMapId,
     characterId: character.characterId,
     callsign: character.callsign,
     classId: character.classId,
@@ -333,7 +384,8 @@ export function loadWorldSaveState(
       return fallbackSave;
     }
 
-    const parsed = JSON.parse(raw) as Partial<WorldSaveData> | null;
+    const rawParsed = JSON.parse(raw) as unknown;
+    const parsed = migrateWorldSaveData<Partial<WorldSaveData>>(rawParsed);
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
       return fallbackSave;
     }
@@ -347,7 +399,14 @@ export function loadWorldSaveState(
       return createDefaultWorldSave(character, defaultPos);
     }
 
-    const position = sanitizePosition(parsed.position, fallbackPos, validatePos);
+    const resolvedMapId: MapId = isValidMapId(parsed.mapId) ? parsed.mapId : DEFAULT_MAP_ID;
+    const mapDef = getMapDefinition(resolvedMapId);
+    const position = sanitizePosition(
+      parsed.position,
+      mapDef.defaultSpawn ?? fallbackPos,
+      validatePos,
+      resolvedMapId,
+    );
 
     const talkedNpcIds: NpcId[] = Array.isArray(parsed.talkedNpcIds)
       ? Array.from(
@@ -405,6 +464,7 @@ export function loadWorldSaveState(
 
     return {
       version: 1,
+      mapId: resolvedMapId,
       characterId: character.characterId,
       callsign: character.callsign,
       classId: character.classId,
@@ -448,8 +508,17 @@ export function saveWorldSaveState(data: WorldSaveData): WorldSaveData {
       ? Math.max(prog.level, Math.min(MAX_CHARACTER_LEVEL, Math.floor(data.level)))
       : prog.level;
 
+  const hasInvalidExplicitMapId =
+    data.mapId !== undefined && data.mapId !== null && !isValidMapId(data.mapId);
+  const resolvedMapId: MapId = isValidMapId(data.mapId) ? data.mapId : DEFAULT_MAP_ID;
+  const mapDef = getMapDefinition(resolvedMapId);
+  const clampedPos = hasInvalidExplicitMapId
+    ? mapDef.defaultSpawn
+    : clampPositionToMap(data.position.x, data.position.y, resolvedMapId);
+
   const clean: WorldSaveData = {
     version: 1,
+    mapId: resolvedMapId,
     characterId: data.characterId,
     callsign: data.callsign,
     classId: data.classId,
@@ -460,11 +529,11 @@ export function saveWorldSaveState(data: WorldSaveData): WorldSaveData {
     mp: cleanMp,
     maxMp: maxMpCap,
     position: {
-      x: Number.isFinite(data.position.x) ? Math.max(0, Math.min(23, Number(data.position.x.toFixed(3)))) : 9,
-      y: Number.isFinite(data.position.y) ? Math.max(0, Math.min(17, Number(data.position.y.toFixed(3)))) : 9,
+      x: Number(clampedPos.x.toFixed(3)),
+      y: Number(clampedPos.y.toFixed(3)),
       direction: (VALID_DIRECTIONS as readonly string[]).includes(data.position.direction)
         ? data.position.direction
-        : 'down',
+        : mapDef.defaultSpawn.direction,
     },
     talkedNpcIds: Array.from(
       new Set(data.talkedNpcIds.filter((id) => VALID_NPCS.includes(id))),

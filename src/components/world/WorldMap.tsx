@@ -7,17 +7,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import {MONSTERS} from '../../data/combatData';
-import {VILLAGE_NPCS} from '../../data/npcData';
+import {getMonstersForMap} from '../../data/combatData';
+import {getNpcsForMap} from '../../data/npcData';
 import {
-  STARTER_VILLAGE_GRID,
+  DEFAULT_MAP_ID,
+  getMapDefinition,
   TILE_PIXEL_SIZE,
-  WORLD_COLS,
-  WORLD_ROWS,
 } from '../../data/worldMapData';
 import type {
   CharacterClassId,
   Direction,
+  MapId,
   MonsterDefinition,
   MonsterId,
   NpcDefinition,
@@ -80,6 +80,7 @@ const AMBIENT_MOTES = [
 ] as const;
 
 interface WorldMapProps {
+  mapId?: MapId;
   playerPos: WorldPositionState;
   walkFrame: 0 | 1;
   isMoving: boolean;
@@ -136,6 +137,7 @@ function getNpcFacingTowardPlayer(
 
 export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function WorldMap(
   {
+    mapId = DEFAULT_MAP_ID,
     playerPos,
     walkFrame,
     isMoving,
@@ -162,8 +164,11 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
   const [ambientTick, setAmbientTick] = useState<number>(0);
   const waterFrame = (ambientTick % 3) as 0 | 1 | 2;
 
-  const mapPixelWidth = WORLD_COLS * TILE_PIXEL_SIZE;
-  const mapPixelHeight = WORLD_ROWS * TILE_PIXEL_SIZE;
+  const mapDef = getMapDefinition(mapId);
+  const mapNpcs = getNpcsForMap(mapDef.id);
+  const mapMonsters = getMonstersForMap(mapDef.id);
+  const mapPixelWidth = mapDef.cols * TILE_PIXEL_SIZE;
+  const mapPixelHeight = mapDef.rows * TILE_PIXEL_SIZE;
 
   // Refs for smooth 60fps camera damping without causing full-grid React re-renders
   const targetCamRef = useRef({x: 0, y: 0});
@@ -334,7 +339,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
     <div
       ref={viewportRef}
       className="relative isolate z-0 w-full h-full overflow-hidden bg-[#102030] select-none"
-      aria-label="แผนที่หมู่บ้านเริ่มต้น EduSpace RPG"
+      aria-label={`แผนที่${mapDef.nameThai} EduSpace RPG`}
     >
       {/* Layer 0: Far & Mid Parallax Sky, Pixel Mountains & Pine Hills */}
       <ParallaxFarBackdrop farRef={parallaxFarRef} midRef={parallaxMidRef} />
@@ -349,16 +354,16 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
           zIndex: 1,
         }}
       >
-        {/* Layer 1: 24x18 High-Detail Pixel Tile Grid */}
+        {/* Layer 1: Dynamic High-Detail Pixel Tile Grid */}
         <div
           className="relative grid"
           style={{
-            gridTemplateColumns: `repeat(${WORLD_COLS}, ${TILE_PIXEL_SIZE}px)`,
-            gridTemplateRows: `repeat(${WORLD_ROWS}, ${TILE_PIXEL_SIZE}px)`,
+            gridTemplateColumns: `repeat(${mapDef.cols}, ${TILE_PIXEL_SIZE}px)`,
+            gridTemplateRows: `repeat(${mapDef.rows}, ${TILE_PIXEL_SIZE}px)`,
             zIndex: 1,
           }}
         >
-          {STARTER_VILLAGE_GRID.map((row, rowIdx) =>
+          {mapDef.grid.map((row, rowIdx) =>
             row.map((tileType, colIdx) => {
               const variant = ((colIdx * 7 + rowIdx * 13) % 4) as 0 | 1 | 2 | 3;
               return (
@@ -374,52 +379,56 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         </div>
 
         {/* Layer 1.5: Precomputed Directional 2.5D Pixel Shadows & Zone Light Pools */}
-        <WorldGroundShadows />
+        <WorldGroundShadows mapId={mapDef.id} />
 
         {/* Layer 2: 2.5D Raised Gables, Chimneys, Elevated Tree Crowns & Decorative Props */}
-        <WorldRoofAccents />
-        <WorldElevatedTrees />
-        <WorldDecorPropsLayer />
+        <WorldRoofAccents mapId={mapDef.id} />
+        <WorldElevatedTrees mapId={mapDef.id} />
+        <WorldDecorPropsLayer mapId={mapDef.id} />
 
         {/* Crisp Map Landmark Labels (above canopies/roofs inside isolated map stack) */}
-        <div
-          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F5B82E]/90 shadow-md"
-          style={{
-            left: `${4.2 * TILE_PIXEL_SIZE}px`,
-            top: `${1.25 * TILE_PIXEL_SIZE}px`,
-            zIndex: 520,
-          }}
-        >
-          <span className="font-pixel text-[8px] text-[#FDE68A] whitespace-nowrap block leading-none">
-            ACADEMY
-          </span>
-        </div>
+        {mapDef.id === 'starter_village' && (
+          <>
+            <div
+              className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F5B82E]/90 shadow-md"
+              style={{
+                left: `${4.2 * TILE_PIXEL_SIZE}px`,
+                top: `${1.25 * TILE_PIXEL_SIZE}px`,
+                zIndex: 520,
+              }}
+            >
+              <span className="font-pixel text-[8px] text-[#FDE68A] whitespace-nowrap block leading-none">
+                ACADEMY
+              </span>
+            </div>
 
-        <div
-          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#38BDF8]/90 shadow-md"
-          style={{
-            left: `${17.9 * TILE_PIXEL_SIZE}px`,
-            top: `${1.25 * TILE_PIXEL_SIZE}px`,
-            zIndex: 520,
-          }}
-        >
-          <span className="font-pixel text-[8px] text-[#BAE6FD] whitespace-nowrap block leading-none">
-            GUILD &amp; SHOP
-          </span>
-        </div>
+            <div
+              className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#38BDF8]/90 shadow-md"
+              style={{
+                left: `${17.9 * TILE_PIXEL_SIZE}px`,
+                top: `${1.25 * TILE_PIXEL_SIZE}px`,
+                zIndex: 520,
+              }}
+            >
+              <span className="font-pixel text-[8px] text-[#BAE6FD] whitespace-nowrap block leading-none">
+                GUILD &amp; SHOP
+              </span>
+            </div>
 
-        <div
-          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F97316]/90 shadow-md"
-          style={{
-            left: `${18.3 * TILE_PIXEL_SIZE}px`,
-            top: `${10.35 * TILE_PIXEL_SIZE}px`,
-            zIndex: 520,
-          }}
-        >
-          <span className="font-pixel text-[8px] text-[#FDBA74] whitespace-nowrap block leading-none">
-            FORGE
-          </span>
-        </div>
+            <div
+              className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F97316]/90 shadow-md"
+              style={{
+                left: `${18.3 * TILE_PIXEL_SIZE}px`,
+                top: `${10.35 * TILE_PIXEL_SIZE}px`,
+                zIndex: 520,
+              }}
+            >
+              <span className="font-pixel text-[8px] text-[#FDBA74] whitespace-nowrap block leading-none">
+                FORGE
+              </span>
+            </div>
+          </>
+        )}
 
         {/* Walking Footstep Dust Puff */}
         {stepDust && (
@@ -435,8 +444,8 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
           />
         )}
 
-        {/* Stationary Village NPCs (Naturally Turn Toward Player When Within Range) */}
-        {VILLAGE_NPCS.map((npc) => {
+        {/* Stationary Map NPCs (Naturally Turn Toward Player When Within Range) */}
+        {mapNpcs.map((npc) => {
           const isNear = nearbyNpcId === npc.id;
           return (
             <NpcEntity
@@ -456,7 +465,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         })}
 
         {/* Designated Area Monster Spawns (Y-sorted + crisp 2.5D contact shadow) */}
-        {MONSTERS.map((monster) => {
+        {mapMonsters.map((monster) => {
           const isNear = nearbyMonsterId === monster.id;
           return (
             <button

@@ -1,15 +1,12 @@
 import {Map as MapIcon, Maximize2, Minimize2, X} from 'lucide-react';
 import {memo, useEffect, useState} from 'react';
-import {MONSTERS} from '../../data/combatData';
-import {VILLAGE_NPCS} from '../../data/npcData';
-import {
-  STARTER_VILLAGE_GRID,
-  WORLD_COLS,
-  WORLD_ROWS,
-} from '../../data/worldMapData';
-import type {NpcId, TileType, WorldPositionState} from '../../types/rpg';
+import {getMonstersForMap} from '../../data/combatData';
+import {getNpcsForMap} from '../../data/npcData';
+import {DEFAULT_MAP_ID, getMapDefinition} from '../../data/worldMapData';
+import type {MapId, NpcId, TileType, WorldPositionState} from '../../types/rpg';
 
 interface MiniMapProps {
+  mapId?: MapId;
   playerPos: WorldPositionState;
   talkedNpcIds: NpcId[];
   isOpen: boolean;
@@ -30,10 +27,15 @@ const TILE_MINI_COLOR: Record<TileType, string> = {
   house_door: '#7D4927',
 };
 
-const StaticTerrainLayer = memo(function StaticTerrainLayer() {
+const StaticTerrainLayer = memo(function StaticTerrainLayer({
+  mapId,
+}: {
+  mapId: MapId;
+}) {
+  const mapDef = getMapDefinition(mapId);
   return (
     <g>
-      {STARTER_VILLAGE_GRID.map((row, y) =>
+      {mapDef.grid.map((row, y) =>
         row.map((tile, x) => (
           <rect
             key={`${x}-${y}`}
@@ -50,6 +52,7 @@ const StaticTerrainLayer = memo(function StaticTerrainLayer() {
 });
 
 export function MiniMap({
+  mapId = DEFAULT_MAP_ID,
   playerPos,
   talkedNpcIds,
   isOpen,
@@ -58,6 +61,9 @@ export function MiniMap({
   viewportHeight = 720,
 }: MiniMapProps) {
   const [sizeMode, setSizeMode] = useState<'auto' | 'compact' | 'expanded'>('auto');
+  const mapDef = getMapDefinition(mapId);
+  const mapNpcs = getNpcsForMap(mapDef.id);
+  const mapMonsters = getMonstersForMap(mapDef.id);
 
   // Auto-reset expansion override if viewport shrinks vertically (e.g., Chrome address bar opens)
   useEffect(() => {
@@ -90,7 +96,7 @@ export function MiniMap({
 
   return (
     <aside
-      aria-label="แผนที่ย่อหมู่บ้านเริ่มต้น"
+      aria-label={`แผนที่ย่อ${mapDef.nameThai}`}
       className={`absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-30 ${widthClass} max-h-[calc(100%-138px)] overflow-hidden bg-[#0D1021]/92 border-2 border-[#F5B82E] ${
         effectiveCompact ? 'p-1' : 'p-1.5 sm:p-2'
       } shadow-2xl select-none`}
@@ -142,19 +148,19 @@ export function MiniMap({
         </div>
       </div>
 
-      {/* Crisp 24x18 SVG Mini Map */}
+      {/* Crisp Dynamic SVG Mini Map */}
       <div className="w-full border border-[#344075] bg-[#13291E] overflow-hidden">
         <svg
-          viewBox={`0 0 ${WORLD_COLS} ${WORLD_ROWS}`}
+          viewBox={`0 0 ${mapDef.cols} ${mapDef.rows}`}
           className="w-full h-auto block"
           shapeRendering="crispEdges"
           role="img"
           aria-label={`ตำแหน่งผู้เล่น X ${Math.round(playerPos.x)} Y ${Math.round(playerPos.y)}`}
         >
-          <StaticTerrainLayer />
+          <StaticTerrainLayer mapId={mapDef.id} />
 
           {/* NPC Positions */}
-          {VILLAGE_NPCS.map((npc) => {
+          {mapNpcs.map((npc) => {
             const hasTalked = talkedNpcIds.includes(npc.id);
             return (
               <g key={npc.id}>
@@ -178,7 +184,7 @@ export function MiniMap({
           })}
 
           {/* Monster Spawn Markers */}
-          {MONSTERS.map((monster) => (
+          {mapMonsters.map((monster) => (
             <g key={monster.id}>
               <rect
                 x={monster.spawnX + 0.16}

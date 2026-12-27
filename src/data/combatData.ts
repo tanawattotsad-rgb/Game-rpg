@@ -2,6 +2,7 @@ import type {
   CharacterClassId,
   CombatSkillDefinition,
   DamageCalculationResult,
+  MapId,
   MonsterDefinition,
   MonsterId,
 } from '../types/rpg';
@@ -226,10 +227,18 @@ export function getMonsterById(monsterId: MonsterId | string | null | undefined)
   return MONSTER_BY_ID.get(monsterId as MonsterId);
 }
 
-export function findNearestMonsterSpawn(px: number, py: number): MonsterDefinition | null {
+export function getMonstersForMap(mapId: MapId = 'starter_village'): MonsterDefinition[] {
+  return MONSTERS.filter((monster) => (monster.mapId ?? 'starter_village') === mapId);
+}
+
+export function findNearestMonsterSpawn(
+  px: number,
+  py: number,
+  mapId: MapId = 'starter_village',
+): MonsterDefinition | null {
   let closest: MonsterDefinition | null = null;
   let closestDist = MONSTER_INTERACT_RADIUS;
-  for (const monster of MONSTERS) {
+  for (const monster of getMonstersForMap(mapId)) {
     const dist = Math.hypot(px - monster.spawnX, py - monster.spawnY);
     if (dist <= closestDist) {
       closestDist = dist;

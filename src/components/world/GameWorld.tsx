@@ -20,12 +20,14 @@ import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
 import {
   findNearestInteractableNpc,
+  getNpcsForMap,
   NPC_INTERACT_RADIUS,
-  VILLAGE_NPCS,
 } from '../../data/npcData';
 import {evaluateAllQuests} from '../../data/questData';
 import {
   canOccupyPosition,
+  DEFAULT_MAP_ID,
+  getMapDefinition,
   getZoneLabelAt,
   INITIAL_WORLD_POSITION,
 } from '../../data/worldMapData';
@@ -173,6 +175,9 @@ export function GameWorld({
     );
   }
   const initialSave = initialSaveRef.current;
+  const currentMapId = initialSave.mapId ?? DEFAULT_MAP_ID;
+  const currentMapDef = getMapDefinition(currentMapId);
+  const currentMapNpcs = getNpcsForMap(currentMapId);
 
   const [learningProgress] = useState<LearningProgressData>(() =>
     loadLearningProgress(character),
@@ -302,10 +307,10 @@ export function GameWorld({
     };
   }, []);
 
-  const nearbyNpc = findNearestInteractableNpc(playerPos.x, playerPos.y);
+  const nearbyNpc = findNearestInteractableNpc(playerPos.x, playerPos.y, currentMapId);
   const nearbyNpcRef = useRef<NpcDefinition | null>(nearbyNpc);
   nearbyNpcRef.current = nearbyNpc;
-  const nearbyMonster = findNearestMonsterSpawn(playerPos.x, playerPos.y);
+  const nearbyMonster = findNearestMonsterSpawn(playerPos.x, playerPos.y, currentMapId);
   const nearbyMonsterRef = useRef<MonsterDefinition | null>(nearbyMonster);
   nearbyMonsterRef.current = nearbyMonster;
   activeNpcRef.current = activeNpc;
@@ -397,6 +402,7 @@ export function GameWorld({
 
       const saved = saveWorldSaveState({
         version: 1,
+        mapId: currentMapId,
         characterId: character.characterId,
         callsign: character.callsign,
         classId: character.classId,
@@ -428,7 +434,7 @@ export function GameWorld({
         saveClearTimeoutRef.current = window.setTimeout(() => setSaveNotice(''), 2600);
       }
     },
-    [character.callsign, character.characterId, character.classId, onStepSound],
+    [character.callsign, character.characterId, character.classId, currentMapId, onStepSound],
   );
 
   const handleToggleMiniMap = useCallback(() => {
@@ -815,7 +821,14 @@ export function GameWorld({
         const nextDir = getFacingDirection(rawDx, rawDy, cur.direction);
         const stepDist = MOVE_SPEED_TILES_PER_SEC * dtSec;
 
-        const resolved = resolveWorldMovement(cur.x, cur.y, rawDx, rawDy, stepDist);
+        const resolved = resolveWorldMovement(
+          cur.x,
+          cur.y,
+          rawDx,
+          rawDy,
+          stepDist,
+          currentMapId,
+        );
 
         if (resolved.movedDist > 0.0001 || nextDir !== cur.direction) {
           const prevNpcId = nearbyNpcRef.current?.id ?? null;
@@ -830,8 +843,10 @@ export function GameWorld({
           // Direct-DOM 60fps player + camera sync (zero full-tree React re-render per frame)
           worldMapRef.current?.syncPlayerPosition(updated);
 
-          const nextNpcId = findNearestInteractableNpc(updated.x, updated.y)?.id ?? null;
-          const nextMonsterId = findNearestMonsterSpawn(updated.x, updated.y)?.id ?? null;
+          const nextNpcId =
+            findNearestInteractableNpc(updated.x, updated.y, currentMapId)?.id ?? null;
+          const nextMonsterId =
+            findNearestMonsterSpawn(updated.x, updated.y, currentMapId)?.id ?? null;
           const interactionChanged =
             nextNpcId !== prevNpcId || nextMonsterId !== prevMonsterId;
 
@@ -897,7 +912,7 @@ export function GameWorld({
       window.removeEventListener('beforeunload', handleBeforeExit);
       persistWorldSave('auto');
     };
-  }, [onStepSound, persistWorldSave, showCollisionHint]);
+  }, [currentMapId, onStepSound, persistWorldSave, showCollisionHint]);
 
   useEffect(() => {
     const pendingRewards = rewardTimeoutsRef.current;
@@ -917,15 +932,15 @@ export function GameWorld({
   const handleResetSpawn = () => {
     onStepSound();
     setBumpNotice('');
-    posRef.current = INITIAL_WORLD_POSITION;
-    setPlayerPos(INITIAL_WORLD_POSITION);
-    persistWorldSave('auto', {position: INITIAL_WORLD_POSITION});
+    posRef.current = currentMapDef.defaultSpawn;
+    setPlayerPos(currentMapDef.defaultSpawn);
+    persistWorldSave('auto', {position: currentMapDef.defaultSpawn});
   };
 
   const isDialogueOpen = activeNpc !== null;
   const isUiLocked = isDialogueOpen || statusOpen || encounterModalOpen;
   const isMoving = !isUiLocked && (activeVector.dx !== 0 || activeVector.dy !== 0);
-  const zoneLabel = getZoneLabelAt(playerPos.x, playerPos.y);
+  const zoneLabel = getZoneLabelAt(playerPos.x, playerPos.y, currentMapId);
 
   // Track entered village zones for Exploration Quests
   useEffect(() => {
@@ -942,6 +957,7 @@ export function GameWorld({
 
   const currentWorldSnapshot: WorldSaveData = {
     version: 1,
+    mapId: currentMapId,
     characterId: character.characterId,
     callsign: character.callsign,
     classId: character.classId,
@@ -1535,6 +1551,7 @@ export function GameWorld({
           <div className="lg:col-span-8 border-2 border-[#2C3668] bg-[#0B0E1D] relative overflow-hidden overscroll-none touch-none h-[360px] sm:h-[460px] lg:h-[560px] [@media(orientation:landscape)_and_(max-height:560px)]:h-full [@media(orientation:landscape)_and_(max-height:560px)]:w-full min-h-[240px] shadow-lg">
             <WorldMap
               ref={worldMapRef}
+              mapId={currentMapId}
               playerPos={playerPos}
               walkFrame={walkFrame}
               isMoving={isMoving}
@@ -1589,6 +1606,7 @@ export function GameWorld({
 
             {/* Responsive Toggleable Mini Map */}
             <MiniMap
+              mapId={currentMapId}
               playerPos={playerPos}
               talkedNpcIds={talkedNpcIds}
               isOpen={miniMapOpen}
@@ -1632,7 +1650,7 @@ export function GameWorld({
                 nearbyNpc={nearbyNpc}
                 onTalkNpc={handleOpenDialogue}
                 talkedCount={talkedNpcIds.length}
-                totalNpcCount={VILLAGE_NPCS.length}
+                totalNpcCount={currentMapNpcs.length}
               />
             </div>
 
@@ -1826,7 +1844,7 @@ export function GameWorld({
               nearbyNpc={nearbyNpc}
               onTalkNpc={handleOpenDialogue}
               talkedCount={talkedNpcIds.length}
-              totalNpcCount={VILLAGE_NPCS.length}
+              totalNpcCount={currentMapNpcs.length}
             />
 
             {/* Action Buttons Row for Desktop / Portrait Fallback */}

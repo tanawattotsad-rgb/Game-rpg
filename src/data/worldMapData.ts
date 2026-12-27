@@ -1,6 +1,13 @@
-import type {TileType, WorldPositionState} from '../types/rpg';
-import {NPC_HITBOX_HALF, VILLAGE_NPCS} from './npcData';
+import type {
+  MapId,
+  MapZoneDef,
+  TileType,
+  WorldMapDefinition,
+  WorldPositionState,
+} from '../types/rpg';
+import {getNpcsForMap, NPC_HITBOX_HALF} from './npcData';
 
+export const DEFAULT_MAP_ID: MapId = 'starter_village';
 export const WORLD_COLS = 24;
 export const WORLD_ROWS = 18;
 export const TILE_PIXEL_SIZE = 48;
@@ -48,11 +55,82 @@ export const STARTER_VILLAGE_GRID: TileType[][] = RAW_VILLAGE_ROWS.map((row) =>
   row.split('').map((ch) => CHAR_TO_TILE[ch] ?? 'grass'),
 );
 
-export function getTileAt(x: number, y: number): TileType | null {
-  if (y < 0 || y >= WORLD_ROWS || x < 0 || x >= WORLD_COLS) {
+const STARTER_VILLAGE_ZONES: MapZoneDef[] = [
+  {
+    id: 'starter-bridge',
+    labelThai: 'สะพานไม้ข้ามแม่น้ำ',
+    match: (tx, ty) => tx >= 14 && tx <= 15 && (ty === 9 || ty === 10),
+  },
+  {
+    id: 'starter-east-guild',
+    labelThai: 'ฝั่งตะวันออก · ย่านกิลด์และที่พัก',
+    match: (tx) => tx >= 16,
+  },
+  {
+    id: 'starter-academy',
+    labelThai: 'หอวิชาการ EduSpace Academy',
+    match: (tx, ty) => tx <= 8 && ty <= 6,
+  },
+  {
+    id: 'starter-library-homes',
+    labelThai: 'ย่านห้องสมุดและบ้านพัก',
+    match: (tx, ty) => tx <= 8 && ty >= 11,
+  },
+  {
+    id: 'starter-central-plaza',
+    labelThai: 'ลานกลางหมู่บ้านเริ่มต้น',
+    match: () => true,
+  },
+];
+
+export const MAP_REGISTRY: Record<MapId, WorldMapDefinition> = {
+  starter_village: {
+    id: 'starter_village',
+    nameThai: 'หมู่บ้านเริ่มต้น',
+    nameEnglish: 'Starter Village',
+    cols: WORLD_COLS,
+    rows: WORLD_ROWS,
+    grid: STARTER_VILLAGE_GRID,
+    defaultSpawn: INITIAL_WORLD_POSITION,
+    zones: STARTER_VILLAGE_ZONES,
+    portals: [],
+  },
+};
+
+export function isValidMapId(value: unknown): value is MapId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(MAP_REGISTRY, value);
+}
+
+export function getMapDefinition(mapId?: MapId): WorldMapDefinition {
+  if (mapId && isValidMapId(mapId)) {
+    return MAP_REGISTRY[mapId];
+  }
+  return MAP_REGISTRY[DEFAULT_MAP_ID];
+}
+
+export function clampPositionToMap(
+  x: number,
+  y: number,
+  mapId: MapId = DEFAULT_MAP_ID,
+): {x: number; y: number} {
+  const mapDef = getMapDefinition(mapId);
+  const maxX = Math.max(0, mapDef.cols - 1);
+  const maxY = Math.max(0, mapDef.rows - 1);
+  const safeX = Number.isFinite(x) ? Math.max(0, Math.min(maxX, x)) : mapDef.defaultSpawn.x;
+  const safeY = Number.isFinite(y) ? Math.max(0, Math.min(maxY, y)) : mapDef.defaultSpawn.y;
+  return {x: safeX, y: safeY};
+}
+
+export function getTileAt(
+  x: number,
+  y: number,
+  mapId: MapId = DEFAULT_MAP_ID,
+): TileType | null {
+  const mapDef = getMapDefinition(mapId);
+  if (y < 0 || y >= mapDef.rows || x < 0 || x >= mapDef.cols) {
     return null;
   }
-  return STARTER_VILLAGE_GRID[y][x];
+  return mapDef.grid[y][x];
 }
 
 /**
@@ -66,8 +144,13 @@ export function isTileWalkable(tile: TileType | null): boolean {
 
 export const PLAYER_HITBOX_HALF = 0.28;
 
-export function canOccupyPosition(x: number, y: number): boolean {
-  if (x < 0 || x > WORLD_COLS - 1 || y < 0 || y > WORLD_ROWS - 1) {
+export function canOccupyPosition(
+  x: number,
+  y: number,
+  mapId: MapId = DEFAULT_MAP_ID,
+): boolean {
+  const mapDef = getMapDefinition(mapId);
+  if (x < 0 || x > mapDef.cols - 1 || y < 0 || y > mapDef.rows - 1) {
     return false;
   }
 
@@ -83,13 +166,13 @@ export function canOccupyPosition(x: number, y: number): boolean {
   for (const [px, py] of corners) {
     const tx = Math.floor(px);
     const ty = Math.floor(py);
-    if (!isTileWalkable(getTileAt(tx, ty))) {
+    if (!isTileWalkable(getTileAt(tx, ty, mapDef.id))) {
       return false;
     }
   }
 
   const minNpcDist = PLAYER_HITBOX_HALF + NPC_HITBOX_HALF;
-  for (const npc of VILLAGE_NPCS) {
+  for (const npc of getNpcsForMap(mapDef.id)) {
     if (Math.abs(x - npc.x) < minNpcDist && Math.abs(y - npc.y) < minNpcDist) {
       return false;
     }
@@ -98,8 +181,13 @@ export function canOccupyPosition(x: number, y: number): boolean {
   return true;
 }
 
-export function getBlockingReason(x: number, y: number): TileType | 'boundary' | 'npc' | null {
-  if (x < 0 || x > WORLD_COLS - 1 || y < 0 || y > WORLD_ROWS - 1) {
+export function getBlockingReason(
+  x: number,
+  y: number,
+  mapId: MapId = DEFAULT_MAP_ID,
+): TileType | 'boundary' | 'npc' | null {
+  const mapDef = getMapDefinition(mapId);
+  if (x < 0 || x > mapDef.cols - 1 || y < 0 || y > mapDef.rows - 1) {
     return 'boundary';
   }
   const cx = x + 0.5;
@@ -112,14 +200,14 @@ export function getBlockingReason(x: number, y: number): TileType | 'boundary' |
   ];
 
   for (const [px, py] of corners) {
-    const tile = getTileAt(Math.floor(px), Math.floor(py));
+    const tile = getTileAt(Math.floor(px), Math.floor(py), mapDef.id);
     if (!isTileWalkable(tile)) {
       return tile ?? 'boundary';
     }
   }
 
   const minNpcDist = PLAYER_HITBOX_HALF + NPC_HITBOX_HALF;
-  for (const npc of VILLAGE_NPCS) {
+  for (const npc of getNpcsForMap(mapDef.id)) {
     if (Math.abs(x - npc.x) < minNpcDist && Math.abs(y - npc.y) < minNpcDist) {
       return 'npc';
     }
@@ -128,20 +216,18 @@ export function getBlockingReason(x: number, y: number): TileType | 'boundary' |
   return null;
 }
 
-export function getZoneLabelAt(x: number, y: number): string {
+export function getZoneLabelAt(
+  x: number,
+  y: number,
+  mapId: MapId = DEFAULT_MAP_ID,
+): string {
+  const mapDef = getMapDefinition(mapId);
   const tx = Math.round(x);
   const ty = Math.round(y);
-  if (tx >= 14 && tx <= 15 && (ty === 9 || ty === 10)) {
-    return 'สะพานไม้ข้ามแม่น้ำ';
+  for (const zone of mapDef.zones) {
+    if (zone.match(tx, ty)) {
+      return zone.labelThai;
+    }
   }
-  if (tx >= 16) {
-    return 'ฝั่งตะวันออก · ย่านกิลด์และที่พัก';
-  }
-  if (tx <= 8 && ty <= 6) {
-    return 'หอวิชาการ EduSpace Academy';
-  }
-  if (tx <= 8 && ty >= 11) {
-    return 'ย่านห้องสมุดและบ้านพัก';
-  }
-  return 'ลานกลางหมู่บ้านเริ่มต้น';
+  return mapDef.nameThai;
 }

@@ -339,7 +339,7 @@ export function LevelUpToastBanner({
       aria-label={`เลื่อนระดับเป็น LV.${data.newLevel}${data.isMaxLevel ? ' MAX' : ''}`}
       className="level-up-toast-enter fixed top-2 sm:top-3 left-1/2 z-[65] w-[min(92vw,420px)] pointer-events-auto safe-inset-hud"
     >
-      <div className="pixel-frame-gold bg-[#141833]/95 backdrop-blur-[2px] px-3 py-2 flex items-center gap-2.5 shadow-2xl">
+      <div className="pixel-frame-gold bg-[#141833]/98 px-3 py-2 flex items-center gap-2.5 shadow-2xl">
         <div className="w-9 h-9 bg-[#2B200B] border-2 border-[#F5B82E] flex items-center justify-center shrink-0">
           <Award className="w-5 h-5 text-[#FDE68A]" />
         </div>

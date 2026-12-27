@@ -74,24 +74,24 @@ export function MiniMap({
       <button
         type="button"
         onClick={onToggle}
-        aria-label="เปิด Mini Map"
-        className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-30 pixel-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[44px] text-xs font-semibold shadow-lg cursor-pointer"
+        aria-label="เปิดแผนที่ย่อ"
+        className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-30 pixel-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[44px] font-thai text-xs font-bold shadow-lg cursor-pointer"
       >
         <MapIcon className="w-4 h-4 text-[#F5B82E] shrink-0" />
-        <span className="font-pixel text-[10px]">MAP</span>
+        <span>แผนที่</span>
       </button>
     );
   }
 
   // Clamp width & clearance so MiniMap never collides with bottom-right Action buttons
   const widthClass = effectiveCompact
-    ? 'w-[96px] sm:w-[110px]'
-    : 'w-[152px] sm:w-[196px] [@media(orientation:landscape)_and_(max-height:560px)]:w-[144px]';
+    ? 'w-[96px] sm:w-[112px]'
+    : 'w-[144px] sm:w-[186px] [@media(orientation:landscape)_and_(max-height:560px)]:w-[136px]';
 
   return (
     <aside
-      aria-label="แผนที่ย่อหมู่บ้านเริ่มต้น Mini Map"
-      className={`absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-30 ${widthClass} max-h-[calc(100%-104px)] overflow-hidden bg-[#0D1021]/92 border-2 border-[#F5B82E] ${
+      aria-label="แผนที่ย่อหมู่บ้านเริ่มต้น"
+      className={`absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-30 ${widthClass} max-h-[calc(100%-138px)] overflow-hidden bg-[#0D1021]/92 border-2 border-[#F5B82E] ${
         effectiveCompact ? 'p-1' : 'p-1.5 sm:p-2'
       } shadow-2xl select-none`}
     >
@@ -100,8 +100,8 @@ export function MiniMap({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <MapIcon className="w-3 h-3 text-[#F5B82E] shrink-0" />
-            <span className="font-pixel text-[8px] sm:text-[9px] text-[#F5B82E] truncate">
-              MAP
+            <span className="font-thai font-bold text-[10px] sm:text-[11px] text-[#F5B82E] leading-none truncate">
+              แผนที่
             </span>
           </div>
           {!effectiveCompact && (
@@ -119,8 +119,8 @@ export function MiniMap({
                 effectiveCompact || prev === 'compact' ? 'expanded' : 'compact',
               )
             }
-            aria-label={effectiveCompact ? 'ขยายขนาด Mini Map' : 'ย่อขนาด Mini Map'}
-            title={effectiveCompact ? 'ขยาย Mini Map' : 'ย่อ Mini Map'}
+            aria-label={effectiveCompact ? 'ขยายขนาดแผนที่' : 'ย่อขนาดแผนที่'}
+            title={effectiveCompact ? 'ขยายแผนที่' : 'ย่อแผนที่'}
             className="w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center bg-[#182042] hover:bg-[#253060] border border-[#475596] text-[#F5B82E] cursor-pointer"
           >
             {effectiveCompact ? (
@@ -133,8 +133,8 @@ export function MiniMap({
           <button
             type="button"
             onClick={onToggle}
-            aria-label="ปิด Mini Map"
-            title="ปิด Mini Map"
+            aria-label="ปิดแผนที่"
+            title="ปิดแผนที่"
             className="w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center bg-[#182042] hover:bg-[#253060] border border-[#475596] text-white cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />

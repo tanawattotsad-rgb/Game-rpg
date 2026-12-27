@@ -294,6 +294,19 @@ export function LessonListView({
                     <span className="tabular-nums">
                       {lesson.sections?.length ?? 0} หัวข้อย่อย / {exampleCount} ตัวอย่าง
                     </span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`inline-flex items-center gap-1 font-pixel text-[11px] tabular-nums ${
+                        isCompleted ? 'text-[#2EE59D]' : 'text-[#F5B82E]'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>
+                        {isCompleted
+                          ? `รับแล้ว +${lesson.xpReward} EXP`
+                          : `+${lesson.xpReward} EXP`}
+                      </span>
+                    </span>
                   </div>
                 </div>
 

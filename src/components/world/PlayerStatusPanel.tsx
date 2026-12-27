@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {memo, useEffect, useRef, useState} from 'react';
 
 interface SmoothVitalBarProps {
   label: string;
@@ -23,7 +23,7 @@ function clampPct(current: number, max: number): number {
  * - On decrease (damage / MP spend): main bar drops smoothly; trailing ghost bar follows after a short beat.
  * - On increase (heal / recover): main bar rises smoothly with a subtle highlight pulse.
  */
-export function SmoothVitalBar({
+export const SmoothVitalBar = memo(function SmoothVitalBar({
   label,
   current,
   max,
@@ -76,7 +76,7 @@ export function SmoothVitalBar({
         aria-valuenow={safeCurrent}
         aria-valuemin={0}
         aria-valuemax={safeMax}
-        className={`relative flex-1 min-w-[68px] ${barHeightClass} bg-[#060914] border border-[#323C6B] p-[1px] overflow-hidden`}
+        className={`relative flex-1 min-w-[44px] sm:min-w-[64px] ${barHeightClass} bg-[#060914] border border-[#323C6B] p-[1px] overflow-hidden`}
       >
         {/* Delayed trailing ghost bar for smooth damage / MP spend feedback */}
         <div
@@ -119,7 +119,7 @@ export function SmoothVitalBar({
       </div>
     </div>
   );
-}
+});
 
 interface PlayerStatusPanelProps {
   level: number;
@@ -127,20 +127,22 @@ interface PlayerStatusPanelProps {
   maxHp: number;
   mp: number;
   maxMp: number;
+  classBadge?: string;
   className?: string;
 }
 
 /**
  * Compact Horizontal Fantasy Pixel Art Player Status Panel.
- * Displays real-time Level, HP (red bar + numbers), and MP (blue bar + numbers)
- * without blocking center gameplay, NPCs, or mobile landscape touch controls.
+ * Displays real-time Level, optional class identity badge, HP (red bar + numbers),
+ * and MP (blue bar + numbers) without blocking center gameplay or mobile landscape controls.
  */
-export function PlayerStatusPanel({
+export const PlayerStatusPanel = memo(function PlayerStatusPanel({
   level,
   hp,
   maxHp,
   mp,
   maxMp,
+  classBadge,
   className = '',
 }: PlayerStatusPanelProps) {
   const safeLevel = Math.max(1, Math.floor(level));
@@ -157,7 +159,7 @@ export function PlayerStatusPanel({
   return (
     <aside
       aria-label="แผงสถานะตัวละคร"
-      className={`status-panel-surface relative px-1.5 py-1 sm:px-2 sm:py-1.5 w-[184px] sm:w-[232px] max-w-[calc(100%-164px)] sm:max-w-[248px] pointer-events-none select-none ${className}`}
+      className={`status-panel-surface relative px-1.5 py-1 sm:px-2 sm:py-1.5 w-[172px] sm:w-[228px] max-w-[calc(100%-174px)] sm:max-w-[248px] pointer-events-none select-none ${className}`}
     >
       {/* Subtle 2px gold corner pixel rivets */}
       <span
@@ -183,7 +185,7 @@ export function PlayerStatusPanel({
           key={levelPopKey}
           className={`${
             levelPopKey > 0 ? 'status-level-pop' : ''
-          } flex flex-col items-center justify-center min-w-[38px] sm:min-w-[44px] px-1.5 py-1 bg-[#141A38] border border-[#F5B82E]/85 shrink-0`}
+          } flex flex-col items-center justify-center min-w-[44px] sm:min-w-[48px] px-1.5 py-1 bg-[#141A38] border border-[#F5B82E]/85 shrink-0`}
         >
           <span className="font-pixel text-[7px] sm:text-[8px] leading-none text-[#FDE68A]">
             LV.
@@ -191,11 +193,15 @@ export function PlayerStatusPanel({
           <span className="font-pixel text-[11px] sm:text-xs leading-tight text-[#F5B82E] font-bold tabular-nums mt-[1px]">
             {safeLevel}
           </span>
-          {safeLevel >= 50 && (
+          {safeLevel >= 50 ? (
             <span className="font-pixel text-[6.5px] leading-none text-[#2EE59D] mt-[1px]">
               MAX
             </span>
-          )}
+          ) : classBadge ? (
+            <span className="font-pixel text-[5.5px] leading-none text-[#9AA6D6] mt-[1px] truncate max-w-[44px]">
+              {classBadge}
+            </span>
+          ) : null}
         </div>
 
         {/* Stacked Horizontal HP (Red) & MP (Blue) Bars */}
@@ -226,4 +232,4 @@ export function PlayerStatusPanel({
       </div>
     </aside>
   );
-}
+});

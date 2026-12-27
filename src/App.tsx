@@ -301,6 +301,7 @@ export default function App() {
       <OrientationBanner
         isMobilePortrait={isMobilePortrait && isGameView}
         onRequestLandscape={requestLandscapeMode}
+        fullOverlay={activeView === 'pixel-world' || activeView === 'battle'}
       />
 
       <main className="flex-1">

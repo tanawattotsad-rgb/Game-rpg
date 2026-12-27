@@ -291,14 +291,14 @@ export function QuestBoardView({
       );
       const healedWorld: WorldSaveData = {
         ...worldSave,
+        level: nextEff.base.level,
         maxHp: nextEff.totals.maxHp,
         maxMp: nextEff.totals.maxMp,
         hp: nextEff.totals.maxHp,
         mp: nextEff.totals.maxMp,
         savedAt: new Date().toISOString(),
       };
-      setWorldSave(healedWorld);
-      saveWorldSaveState(healedWorld);
+      setWorldSave(saveWorldSaveState(healedWorld));
       setLevelUpModalData({
         classId: character.classId,
         previousLevel: prevProg.level,
@@ -429,14 +429,14 @@ export function QuestBoardView({
       );
       const healedWorld: WorldSaveData = {
         ...worldSave,
+        level: nextEff.base.level,
         maxHp: nextEff.totals.maxHp,
         maxMp: nextEff.totals.maxMp,
         hp: nextEff.totals.maxHp,
         mp: nextEff.totals.maxMp,
         savedAt: new Date().toISOString(),
       };
-      setWorldSave(healedWorld);
-      saveWorldSaveState(healedWorld);
+      setWorldSave(saveWorldSaveState(healedWorld));
       setLevelUpModalData({
         classId: character.classId,
         previousLevel: prevProg.level,
@@ -572,10 +572,10 @@ export function QuestBoardView({
                       style={{width: `${progression.progressPercent}%`}}
                     />
                   </div>
-                  <span className="font-pixel text-[#FDE68A] tabular-nums">
+                  <span className="font-pixel text-[#FDE68A] tabular-nums whitespace-nowrap shrink-0">
                     {progression.isMaxTier
                       ? 'MAX'
-                      : `${progression.xpIntoLevel}/${progression.xpNeededForLevel}`}
+                      : `${progression.progressPercent}% (${progression.xpIntoLevel}/${progression.xpNeededForLevel})`}
                   </span>
                 </div>
               </div>

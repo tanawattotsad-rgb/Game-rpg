@@ -45,21 +45,14 @@ import type {
   QuestSaveData,
   SavedCharacterRecord,
   ShopSaveData,
+  WorldSaveData,
 } from '../../types/rpg';
 import {computeEffectiveCharacterStats} from '../../utils/characterProgression';
 import {
-  computeCombinedCharacterXp,
   computePlayerGold,
   enhanceEquipmentItemAndSave,
-  loadCombatSaveState,
-  loadEnhancementSaveState,
-  loadInventorySaveState,
-  loadLearningProgress,
-  loadQuestSaveState,
-  loadQuizSaveState,
-  loadShopSaveState,
-  loadWorldSaveState,
-  syncQuestRewardsToInventory,
+  loadUnifiedPlayerSnapshot,
+  saveWorldSaveState,
 } from '../../utils/storage';
 import {PixelImage} from '../PixelArtIcons';
 import {ItemPixelSprite} from '../inventory/ItemPixelSprite';
@@ -100,52 +93,30 @@ export function BlacksmithForgeView({
   onPlaySuccess,
   onPlayError,
 }: BlacksmithForgeViewProps) {
-  const [questSave] = useState<QuestSaveData>(() => loadQuestSaveState(character));
-  const [shopSave] = useState<ShopSaveData>(() => loadShopSaveState(character));
-  const [combatSave] = useState<CombatSaveData>(() => loadCombatSaveState(character));
-  const [enhancementSave, setEnhancementSave] = useState<EnhancementSaveData>(() =>
-    loadEnhancementSaveState(character),
+  const [initialSnapshot] = useState(() =>
+    loadUnifiedPlayerSnapshot(character, INITIAL_WORLD_POSITION, canOccupyPosition),
   );
-  const [totalCombinedXp] = useState<number>(() => {
-    const worldSave = loadWorldSaveState(
-      character,
-      INITIAL_WORLD_POSITION,
-      canOccupyPosition,
-    );
-    const learn = loadLearningProgress(character);
-    const quiz = loadQuizSaveState(character);
-    const quest = loadQuestSaveState(character);
-    const combat = loadCombatSaveState(character);
-    return computeCombinedCharacterXp({
-      worldXp: worldSave.xp,
-      learningXp: learn.earnedLearningXp,
-      quizXp: quiz.totalQuizXpEarned,
-      questXp: quest.totalQuestXpEarned,
-      combatXp: combat.totalCombatXpEarned,
-    });
-  });
-
-  const [inventorySave, setInventorySave] = useState<InventorySaveData>(() => {
-    const worldSave = loadWorldSaveState(
-      character,
-      INITIAL_WORLD_POSITION,
-      canOccupyPosition,
-    );
-    const learn = loadLearningProgress(character);
-    const quiz = loadQuizSaveState(character);
-    const quest = loadQuestSaveState(character);
-    const combat = loadCombatSaveState(character);
-    const xpSum = computeCombinedCharacterXp({
-      worldXp: worldSave.xp,
-      learningXp: learn.earnedLearningXp,
-      quizXp: quiz.totalQuizXpEarned,
-      questXp: quest.totalQuestXpEarned,
-      combatXp: combat.totalCombatXpEarned,
-    });
-    const baseInv = loadInventorySaveState(character, xpSum);
-    return syncQuestRewardsToInventory(character, baseInv, quest, xpSum)
-      .nextInventory;
-  });
+  const [worldSave, setWorldSave] = useState<WorldSaveData>(
+    initialSnapshot.worldSave,
+  );
+  const [questSave, setQuestSave] = useState<QuestSaveData>(
+    initialSnapshot.questSave,
+  );
+  const [shopSave, setShopSave] = useState<ShopSaveData>(
+    initialSnapshot.shopSave,
+  );
+  const [combatSave, setCombatSave] = useState<CombatSaveData>(
+    initialSnapshot.combatSave,
+  );
+  const [enhancementSave, setEnhancementSave] = useState<EnhancementSaveData>(
+    initialSnapshot.enhancementSave,
+  );
+  const [totalCombinedXp, setTotalCombinedXp] = useState<number>(
+    initialSnapshot.totalCombinedXp,
+  );
+  const [inventorySave, setInventorySave] = useState<InventorySaveData>(
+    initialSnapshot.inventorySave,
+  );
 
   const [scopeFilter, setScopeFilter] = useState<GearFilterScope>('all');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -154,6 +125,25 @@ export function BlacksmithForgeView({
   const [lastResult, setLastResult] = useState<EnhancementActionResult | null>(null);
 
   const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const snap = loadUnifiedPlayerSnapshot(
+      character,
+      INITIAL_WORLD_POSITION,
+      canOccupyPosition,
+    );
+    setWorldSave(snap.worldSave);
+    setQuestSave(snap.questSave);
+    setShopSave(snap.shopSave);
+    setCombatSave(snap.combatSave);
+    setEnhancementSave(snap.enhancementSave);
+    setTotalCombinedXp(snap.totalCombinedXp);
+    setInventorySave(snap.inventorySave);
+    setSelectedItemId(null);
+    setConfirmingEnhance(false);
+    setForgePhase('idle');
+    setLastResult(null);
+  }, [character]);
 
   useEffect(() => {
     return () => {
@@ -323,6 +313,22 @@ export function BlacksmithForgeView({
       setLastResult(result);
 
       if (result.outcome === 'success') {
+        const nextStats = computeEffectiveCharacterStats(
+          character.classId,
+          totalCombinedXp,
+          result.nextInventory.equipped,
+          result.nextInventory.items,
+        );
+        const savedWorld = saveWorldSaveState({
+          ...worldSave,
+          level: nextStats.base.level,
+          maxHp: nextStats.totals.maxHp,
+          maxMp: nextStats.totals.maxMp,
+          hp: Math.min(worldSave.hp, nextStats.totals.maxHp),
+          mp: Math.min(worldSave.mp, nextStats.totals.maxMp),
+          saveMode: 'auto',
+        });
+        setWorldSave(savedWorld);
         setForgePhase('success');
         onPlaySuccess?.();
       } else if (result.outcome === 'failure') {
@@ -348,7 +354,7 @@ export function BlacksmithForgeView({
       className="min-h-screen bg-[#0D1021] text-[#F4F6FF] pb-6"
     >
       {/* Top Forge Command Header */}
-      <header className="sticky top-0 z-30 bg-[#12162D]/95 backdrop-blur-sm border-b-2 border-[#F97316] shadow-lg">
+      <header className="sticky top-0 z-30 bg-[#12162D]/98 border-b-2 border-[#F97316] shadow-lg">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <button

@@ -67,7 +67,20 @@ export function useScreenOrientation() {
   const [state, setState] = useState<ScreenOrientationState>(() => readOrientationState());
 
   useEffect(() => {
-    const update = () => setState(readOrientationState());
+    const update = () => {
+      const next = readOrientationState();
+      setState((prev) =>
+        prev.width === next.width &&
+        prev.height === next.height &&
+        prev.isLandscape === next.isLandscape &&
+        prev.isMobileLandscape === next.isMobileLandscape &&
+        prev.isShortLandscape === next.isShortLandscape &&
+        prev.isMobilePortrait === next.isMobilePortrait &&
+        prev.aspectBucket === next.aspectBucket
+          ? prev
+          : next,
+      );
+    };
     update();
 
     window.addEventListener('resize', update);

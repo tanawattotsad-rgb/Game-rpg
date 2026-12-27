@@ -79,8 +79,10 @@ export function InventoryEquipmentView({
   const [worldSave, setWorldSave] = useState<WorldSaveData>(() =>
     loadWorldSaveState(character, INITIAL_WORLD_POSITION, canOccupyPosition),
   );
-  const [learningProgress] = useState(() => loadLearningProgress(character));
-  const [quizSave] = useState(() => loadQuizSaveState(character));
+  const [learningProgress, setLearningProgress] = useState(() =>
+    loadLearningProgress(character),
+  );
+  const [quizSave, setQuizSave] = useState(() => loadQuizSaveState(character));
   const [questSave, setQuestSave] = useState(() => loadQuestSaveState(character));
   const [shopSave, setShopSave] = useState(() => loadShopSaveState(character));
   const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
@@ -142,12 +144,14 @@ export function InventoryEquipmentView({
       INITIAL_WORLD_POSITION,
       canOccupyPosition,
     );
+    const freshLearn = loadLearningProgress(character);
+    const freshQuiz = loadQuizSaveState(character);
     const freshQuest = loadQuestSaveState(character);
     const freshCombat = loadCombatSaveState(character);
     const xpSum = computeCombinedCharacterXp({
       worldXp: freshWorld.xp,
-      learningXp: loadLearningProgress(character).earnedLearningXp,
-      quizXp: loadQuizSaveState(character).totalQuizXpEarned,
+      learningXp: freshLearn.earnedLearningXp,
+      quizXp: freshQuiz.totalQuizXpEarned,
       questXp: freshQuest.totalQuestXpEarned,
       combatXp: freshCombat.totalCombatXpEarned,
     });
@@ -160,6 +164,8 @@ export function InventoryEquipmentView({
       xpSum,
     );
     setWorldSave(freshWorld);
+    setLearningProgress(freshLearn);
+    setQuizSave(freshQuiz);
     setQuestSave(freshQuest);
     setShopSave(loadShopSaveState(character));
     setCombatSave(freshCombat);
@@ -213,11 +219,13 @@ export function InventoryEquipmentView({
     nextMpVal: number,
     nextMaxHp: number,
     nextMaxMp: number,
+    nextLevel: number = base.level,
   ) => {
     const clampedHp = Math.max(1, Math.min(nextMaxHp, nextHpVal));
     const clampedMp = Math.max(0, Math.min(nextMaxMp, nextMpVal));
     const saved = saveWorldSaveState({
       ...worldSave,
+      level: nextLevel,
       hp: clampedHp,
       mp: clampedMp,
       maxHp: nextMaxHp,
@@ -433,8 +441,13 @@ export function InventoryEquipmentView({
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-pixel text-[#F5B82E] tabular-nums">
-                      LV.{base.level}
+                    <span className="font-pixel text-[#F5B82E] inline-flex items-center gap-1 tabular-nums">
+                      <span>LV.{base.level}</span>
+                      {base.isMaxTier && (
+                        <span className="px-1 py-[1px] text-[9px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                          MAX
+                        </span>
+                      )}
                     </span>
                     <span style={{color: classInfo.accentHex}} className="font-bold">
                       {character.englishName}
@@ -447,6 +460,31 @@ export function InventoryEquipmentView({
                   </div>
                   <div className="text-sm sm:text-base font-bold text-white truncate">
                     {character.callsign}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px]">
+                    <span className="font-pixel text-[#F5B82E] shrink-0">EXP</span>
+                    <div
+                      className="pixel-bar-track h-2 flex-1 p-[1px]"
+                      role="progressbar"
+                      aria-label={
+                        base.isMaxTier
+                          ? 'EXP เต็มระดับสูงสุด MAX'
+                          : `EXP ${base.xpIntoLevel} จาก ${base.xpNeededForLevel}`
+                      }
+                      aria-valuenow={base.progressPercent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <div
+                        className="h-full bg-[#F5B82E] transition-[width] duration-300 ease-out"
+                        style={{width: `${base.progressPercent}%`}}
+                      />
+                    </div>
+                    <span className="font-pixel text-[#FDE68A] tabular-nums whitespace-nowrap shrink-0">
+                      {base.isMaxTier
+                        ? 'MAX'
+                        : `${base.progressPercent}% (${base.xpIntoLevel}/${base.xpNeededForLevel})`}
+                    </span>
                   </div>
                 </div>
               </div>

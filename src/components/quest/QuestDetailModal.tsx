@@ -78,7 +78,7 @@ export function QuestDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="quest-detail-title"
-      className="fixed inset-0 z-50 bg-[#060812]/82 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
+      className="fixed inset-0 z-50 bg-[#060812]/88 flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
     >
       <div className="reward-pop-in w-full max-w-xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[calc(100dvh-16px)] sm:max-h-[90dvh] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl">
         {/* Pinned Header: Quest Meta + Name + Close Button */}

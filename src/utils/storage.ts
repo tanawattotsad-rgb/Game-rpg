@@ -15,6 +15,7 @@ import type {
   InventoryStackEntry,
   InventoryUiPreferences,
   LearningProgressData,
+  LessonBlueprint,
   MonsterId,
   NpcId,
   QuestClaimHistoryItem,
@@ -55,6 +56,7 @@ import {
   getShopListing,
   SHOP_LISTINGS,
 } from '../data/shopData';
+import {MAX_CHARACTER_LEVEL} from '../data/landingData';
 import {LEARNING_SUBJECTS} from '../data/learningData';
 import {evaluateQuestProgress, getQuestById, STARTER_QUESTS} from '../data/questData';
 import {calculateQuizXpReward, SUBJECT_QUIZZES} from '../data/quizData';
@@ -396,13 +398,17 @@ export function loadWorldSaveState(
         : new Date().toISOString();
 
     const saveMode = parsed.saveMode === 'manual' ? 'manual' : 'auto';
+    const safeLevel =
+      typeof parsed.level === 'number' && Number.isFinite(parsed.level)
+        ? Math.max(prog.level, Math.min(MAX_CHARACTER_LEVEL, Math.floor(parsed.level)))
+        : prog.level;
 
     return {
       version: 1,
       characterId: character.characterId,
       callsign: character.callsign,
       classId: character.classId,
-      level: prog.level,
+      level: safeLevel,
       xp: prog.totalXp,
       hp: savedHp,
       maxHp: effectiveCapHp,
@@ -437,12 +443,17 @@ export function saveWorldSaveState(data: WorldSaveData): WorldSaveData {
       ? Math.min(maxMpCap, Math.floor(data.mp))
       : maxMpCap;
 
+  const safeLevel =
+    typeof data.level === 'number' && Number.isFinite(data.level)
+      ? Math.max(prog.level, Math.min(MAX_CHARACTER_LEVEL, Math.floor(data.level)))
+      : prog.level;
+
   const clean: WorldSaveData = {
     version: 1,
     characterId: data.characterId,
     callsign: data.callsign,
     classId: data.classId,
-    level: prog.level,
+    level: safeLevel,
     xp: prog.totalXp,
     hp: cleanHp,
     maxHp: maxHpCap,
@@ -526,14 +537,43 @@ export function createDefaultLearningProgress(
   };
 }
 
-function getAllValidLessonIds(): Set<string> {
-  const ids = new Set<string>();
+function getAllValidLessonsMap(): Map<string, LessonBlueprint> {
+  const map = new Map<string, LessonBlueprint>();
   for (const subject of LEARNING_SUBJECTS) {
     for (const lesson of subject.lessons) {
-      ids.add(lesson.id);
+      map.set(lesson.id, lesson);
     }
   }
-  return ids;
+  return map;
+}
+
+function getAllValidLessonIds(): Set<string> {
+  return new Set(getAllValidLessonsMap().keys());
+}
+
+/**
+ * Deterministically sums lesson EXP across unique valid completed lesson IDs.
+ * - Prevents duplicate EXP rewards for re-completing the same lesson.
+ * - Automatically migrates older saves that tracked completedLessonIds without earnedLearningXp.
+ */
+export function computeLearningXpFromCompletedLessons(
+  completedLessonIds: string[],
+): number {
+  const lessonMap = getAllValidLessonsMap();
+  const seen = new Set<string>();
+  let total = 0;
+  for (const id of completedLessonIds) {
+    if (seen.has(id)) continue;
+    const lesson = lessonMap.get(id);
+    if (!lesson) continue;
+    seen.add(id);
+    const reward =
+      Number.isFinite(lesson.xpReward) && lesson.xpReward > 0
+        ? Math.floor(lesson.xpReward)
+        : 0;
+    total += reward;
+  }
+  return total;
 }
 
 /**
@@ -589,11 +629,7 @@ export function loadLearningProgress(
       : [];
 
     const earnedLearningXp =
-      typeof parsed.earnedLearningXp === 'number' &&
-      Number.isFinite(parsed.earnedLearningXp) &&
-      parsed.earnedLearningXp >= 0
-        ? Math.floor(parsed.earnedLearningXp)
-        : 0;
+      computeLearningXpFromCompletedLessons(completedLessonIds);
 
     const lastSelectedSubjectId: SubjectId | null =
       typeof parsed.lastSelectedSubjectId === 'string' &&
@@ -645,10 +681,7 @@ export function saveLearningProgress(
     callsign: data.callsign,
     completedLessonIds,
     inProgressLessonIds,
-    earnedLearningXp:
-      Number.isFinite(data.earnedLearningXp) && data.earnedLearningXp >= 0
-        ? Math.floor(data.earnedLearningXp)
-        : 0,
+    earnedLearningXp: computeLearningXpFromCompletedLessons(completedLessonIds),
     lastSelectedSubjectId:
       data.lastSelectedSubjectId && VALID_SUBJECT_IDS.includes(data.lastSelectedSubjectId)
         ? data.lastSelectedSubjectId
@@ -663,6 +696,74 @@ export function saveLearningProgress(
   }
 
   return clean;
+}
+
+/**
+ * Atomically marks a lesson as completed and grants its EXP exactly once.
+ * Re-completing or reviewing an already completed lesson yields 0 additional EXP.
+ */
+export function completeLessonAndSave(
+  character: SavedCharacterRecord,
+  currentProgress: LearningProgressData,
+  lessonId: string,
+): {
+  nextProgress: LearningProgressData;
+  completedNow: boolean;
+  alreadyCompleted: boolean;
+  xpEarned: number;
+} {
+  const lessonMap = getAllValidLessonsMap();
+  const lesson = lessonMap.get(lessonId);
+  if (!lesson) {
+    return {
+      nextProgress: currentProgress,
+      completedNow: false,
+      alreadyCompleted: false,
+      xpEarned: 0,
+    };
+  }
+
+  if (currentProgress.completedLessonIds.includes(lessonId)) {
+    const synced = saveLearningProgress({
+      ...currentProgress,
+      characterId: character.characterId,
+      classId: character.classId,
+      callsign: character.callsign,
+      lastSelectedSubjectId: lesson.subjectId,
+    });
+    return {
+      nextProgress: synced,
+      completedNow: false,
+      alreadyCompleted: true,
+      xpEarned: 0,
+    };
+  }
+
+  const nextCompleted = [...currentProgress.completedLessonIds, lessonId];
+  const nextInProgress = currentProgress.inProgressLessonIds.filter(
+    (id) => id !== lessonId,
+  );
+  const xpEarned =
+    Number.isFinite(lesson.xpReward) && lesson.xpReward > 0
+      ? Math.floor(lesson.xpReward)
+      : 0;
+
+  const nextProgress = saveLearningProgress({
+    ...currentProgress,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    lastSelectedSubjectId: lesson.subjectId,
+    completedLessonIds: nextCompleted,
+    inProgressLessonIds: nextInProgress,
+  });
+
+  return {
+    nextProgress,
+    completedNow: true,
+    alreadyCompleted: false,
+    xpEarned,
+  };
 }
 
 export function createDefaultQuizSave(
@@ -2179,15 +2280,15 @@ export function computePlayerGold(
   combatSave?: CombatSaveData,
   enhancementSave?: EnhancementSaveData,
 ): number {
-  const combatGold = combatSave?.totalCombatGoldEarned ?? 0;
-  const enhancementGoldSpent =
-    enhancementSave?.totalGoldSpentOnEnhancement ?? 0;
+  const combatGold = safeNonNegativeXp(combatSave?.totalCombatGoldEarned ?? 0);
+  const enhancementGoldSpent = safeNonNegativeXp(
+    enhancementSave?.totalGoldSpentOnEnhancement ?? 0,
+  );
+  const questGold = safeNonNegativeXp(questSave?.goldCoins ?? 0);
+  const salesGold = safeNonNegativeXp(shopSave?.totalGoldEarnedFromSales ?? 0);
+  const purchasesGold = safeNonNegativeXp(shopSave?.totalGoldSpentOnPurchases ?? 0);
   const rawBalance =
-    questSave.goldCoins +
-    combatGold +
-    shopSave.totalGoldEarnedFromSales -
-    shopSave.totalGoldSpentOnPurchases -
-    enhancementGoldSpent;
+    questGold + combatGold + salesGold - purchasesGold - enhancementGoldSpent;
   return Math.max(0, Math.floor(rawBalance));
 }
 
@@ -2723,6 +2824,10 @@ export function saveCombatSaveState(
 /**
  * Single combined EXP helper linking World/Exploration + Academy Lessons + Quiz + Quest + Combat EXP.
  */
+function safeNonNegativeXp(value: number): number {
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
 export function computeCombinedCharacterXp(params: {
   worldXp: number;
   learningXp: number;
@@ -2731,11 +2836,11 @@ export function computeCombinedCharacterXp(params: {
   combatXp: number;
 }): number {
   return (
-    Math.max(0, Math.floor(params.worldXp)) +
-    Math.max(0, Math.floor(params.learningXp)) +
-    Math.max(0, Math.floor(params.quizXp)) +
-    Math.max(0, Math.floor(params.questXp)) +
-    Math.max(0, Math.floor(params.combatXp))
+    safeNonNegativeXp(params.worldXp) +
+    safeNonNegativeXp(params.learningXp) +
+    safeNonNegativeXp(params.quizXp) +
+    safeNonNegativeXp(params.questXp) +
+    safeNonNegativeXp(params.combatXp)
   );
 }
 
@@ -3485,7 +3590,83 @@ export function enhanceEquipmentItemAndSave(params: {
   };
 }
 
+export interface UnifiedPlayerSnapshot {
+  worldSave: WorldSaveData;
+  learningProgress: LearningProgressData;
+  quizSave: QuizSaveData;
+  questSave: QuestSaveData;
+  shopSave: ShopSaveData;
+  combatSave: CombatSaveData;
+  enhancementSave: EnhancementSaveData;
+  inventorySave: InventorySaveData;
+  newlySyncedQuestItemNames: string[];
+  totalCombinedXp: number;
+  effectiveStats: ReturnType<typeof computeEffectiveCharacterStats>;
+  gold: number;
+}
 
+/**
+ * Loads all persisted RPG save slices together as a single consistent snapshot.
+ * - Auto-syncs newly claimed quest rewards into Inventory (idempotent, anti-duplication).
+ * - Computes combined EXP across World, Learning Lessons, Quizzes, Quests, and Combat.
+ * - Computes effective character stats (base + equipped gear + enhancement bonuses) and Gold.
+ */
+export function loadUnifiedPlayerSnapshot(
+  character: SavedCharacterRecord,
+  defaultPos: WorldPositionState,
+  validatePos?: (x: number, y: number) => boolean,
+): UnifiedPlayerSnapshot {
+  const worldSave = loadWorldSaveState(character, defaultPos, validatePos);
+  const learningProgress = loadLearningProgress(character);
+  const quizSave = loadQuizSaveState(character);
+  const questSave = loadQuestSaveState(character);
+  const shopSave = loadShopSaveState(character);
+  const combatSave = loadCombatSaveState(character);
+  const enhancementSave = loadEnhancementSaveState(character);
 
+  const totalCombinedXp = computeCombinedCharacterXp({
+    worldXp: worldSave.xp,
+    learningXp: learningProgress.earnedLearningXp,
+    quizXp: quizSave.totalQuizXpEarned,
+    questXp: questSave.totalQuestXpEarned,
+    combatXp: combatSave.totalCombatXpEarned,
+  });
 
+  const baseInventory = loadInventorySaveState(character, totalCombinedXp);
+  const synced = syncQuestRewardsToInventory(
+    character,
+    baseInventory,
+    questSave,
+    totalCombinedXp,
+  );
+  const inventorySave = synced.nextInventory;
 
+  const effectiveStats = computeEffectiveCharacterStats(
+    character.classId,
+    totalCombinedXp,
+    inventorySave.equipped,
+    inventorySave.items,
+  );
+
+  const gold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+  );
+
+  return {
+    worldSave,
+    learningProgress,
+    quizSave,
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+    inventorySave,
+    newlySyncedQuestItemNames: synced.newlySyncedItemNames,
+    totalCombinedXp,
+    effectiveStats,
+    gold,
+  };
+}

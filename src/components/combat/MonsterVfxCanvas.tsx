@@ -417,7 +417,7 @@ export const MonsterVfxCanvas = forwardRef<MonsterVfxHandle>(function MonsterVfx
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 w-full h-full z-25"
+      className="pointer-events-none absolute inset-0 w-full h-full z-[25]"
     />
   );
 });

@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Hammer,
+  Hand,
   MessageSquare,
   RefreshCw,
   RotateCcw,
@@ -17,7 +18,11 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {findNearestMonsterSpawn} from '../../data/combatData';
 import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
-import {findNearestInteractableNpc, VILLAGE_NPCS} from '../../data/npcData';
+import {
+  findNearestInteractableNpc,
+  NPC_INTERACT_RADIUS,
+  VILLAGE_NPCS,
+} from '../../data/npcData';
 import {evaluateAllQuests} from '../../data/questData';
 import {
   canOccupyPosition,
@@ -84,7 +89,7 @@ import {NpcShopPanel} from '../shop/NpcShopPanel';
 import {CharacterStatusModal} from './CharacterStatusModal';
 import {MiniMap} from './MiniMap';
 import {NpcDialogueBox} from './NpcDialogueBox';
-import {PlayerStatusPanel} from './PlayerStatusPanel';
+import {PlayerStatusPanel, SmoothVitalBar} from './PlayerStatusPanel';
 import {QuickMenu} from './QuickMenu';
 import {VirtualControls} from './VirtualControls';
 import {WorldMap, type WorldMapHandle, type WorldRewardPopup} from './WorldMap';
@@ -236,6 +241,7 @@ export function GameWorld({
   const [hudHidden, setHudHidden] = useState(false);
   const [systemMenuOpen, setSystemMenuOpen] = useState(false);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [pressedActionBtn, setPressedActionBtn] = useState<'attack' | 'interact' | null>(null);
   const [statusFeedback, setStatusFeedback] = useState('');
   const [npcQuestFeedback, setNpcQuestFeedback] = useState('');
   const [rewardPopups, setRewardPopups] = useState<WorldRewardPopup[]>([]);
@@ -273,6 +279,9 @@ export function GameWorld({
   const touchVecRef = useRef<MovementVector>({dx: 0, dy: 0});
   const pressedKeysRef = useRef<Set<string>>(new Set());
   const isDialogueOpenRef = useRef(false);
+  const activeNpcRef = useRef<NpcDefinition | null>(activeNpc);
+  const dialogueActionLockUntilRef = useRef<number>(0);
+  const activeInteractPointerIdRef = useRef<number | null>(null);
   const wasMovingRef = useRef(false);
   const isMountedRef = useRef(true);
   const bumpCooldownRef = useRef<number>(0);
@@ -299,12 +308,25 @@ export function GameWorld({
   const nearbyMonster = findNearestMonsterSpawn(playerPos.x, playerPos.y);
   const nearbyMonsterRef = useRef<MonsterDefinition | null>(nearbyMonster);
   nearbyMonsterRef.current = nearbyMonster;
+  activeNpcRef.current = activeNpc;
   isDialogueOpenRef.current =
     activeNpc !== null ||
     statusOpen ||
     encounterModalOpen ||
     rewardModalData !== null ||
     levelUpModalData !== null;
+
+  const showQuickNotice = useCallback((msg: string) => {
+    setSaveNotice(msg);
+    if (saveClearTimeoutRef.current) {
+      window.clearTimeout(saveClearTimeoutRef.current);
+    }
+    saveClearTimeoutRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) {
+        setSaveNotice('');
+      }
+    }, 2400);
+  }, []);
 
   const spawnWorldPopup = useCallback(
     (text: string, tone: WorldRewardPopup['tone']) => {
@@ -496,6 +518,29 @@ export function GameWorld({
 
   const handleOpenDialogue = useCallback(
     (npc: NpcDefinition) => {
+      const now = performance.now();
+      if (
+        now < dialogueActionLockUntilRef.current ||
+        isDialogueOpenRef.current ||
+        activeNpcRef.current !== null
+      ) {
+        return;
+      }
+
+      const dist = Math.hypot(posRef.current.x - npc.x, posRef.current.y - npc.y);
+      if (dist > NPC_INTERACT_RADIUS) {
+        onBumpSound();
+        showQuickNotice(`อยู่ไกลจาก ${npc.name} เกินไป กรุณาเดินเข้าไปใกล้ขึ้น`);
+        return;
+      }
+
+      // Lock synchronously before React re-render so multi-touch/double-tap cannot re-fire
+      isDialogueOpenRef.current = true;
+      activeNpcRef.current = npc;
+      dialogueActionLockUntilRef.current = now + 260;
+      activeInteractPointerIdRef.current = null;
+      setPressedActionBtn(null);
+
       onStepSound();
       setBumpNotice('');
       pressedKeysRef.current.clear();
@@ -584,18 +629,38 @@ export function GameWorld({
       setNpcQuestFeedback('');
       setActiveNpc(npc);
     },
-    [character.classId, onLevelUpSound, onStepSound, persistWorldSave, spawnWorldPopup],
+    [
+      character.classId,
+      onBumpSound,
+      onLevelUpSound,
+      onStepSound,
+      persistWorldSave,
+      showQuickNotice,
+      spawnWorldPopup,
+    ],
   );
 
   const handleNextDialogueLine = useCallback(() => {
     onStepSound();
     setDialogueLineIndex((prev) => {
-      if (!activeNpc) return prev;
-      return Math.min(activeNpc.dialogueLines.length - 1, prev + 1);
+      const currentNpc = activeNpcRef.current;
+      if (!currentNpc) return prev;
+      return Math.min(currentNpc.dialogueLines.length - 1, prev + 1);
     });
-  }, [activeNpc, onStepSound]);
+  }, [onStepSound]);
 
   const handleCloseDialogue = useCallback(() => {
+    // Release lock with a short cooldown so closing tap/Enter cannot reopen immediately
+    dialogueActionLockUntilRef.current = performance.now() + 260;
+    isDialogueOpenRef.current = false;
+    activeNpcRef.current = null;
+    activeInteractPointerIdRef.current = null;
+    setPressedActionBtn(null);
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     onStepSound();
     pressedKeysRef.current.clear();
     touchVecRef.current = {dx: 0, dy: 0};
@@ -673,6 +738,9 @@ export function GameWorld({
       }
 
       if (e.key === 'e' || e.key === 'E' || e.key === 'Enter' || e.key === ' ') {
+        if (e.repeat || performance.now() < dialogueActionLockUntilRef.current) {
+          return;
+        }
         if (nearbyNpcRef.current) {
           e.preventDefault();
           handleOpenDialogue(nearbyNpcRef.current);
@@ -698,6 +766,8 @@ export function GameWorld({
 
     const handleBlurOrHide = () => {
       pressedKeysRef.current.clear();
+      activeInteractPointerIdRef.current = null;
+      setPressedActionBtn(null);
       touchVecRef.current = {dx: 0, dy: 0};
       setTouchVector({dx: 0, dy: 0});
       setActiveVector({dx: 0, dy: 0});
@@ -1140,22 +1210,73 @@ export function GameWorld({
     combatSave,
     enhancementSave,
   );
-  const hpPct = Math.max(0, Math.min(100, Math.round((currentHp / totals.maxHp) * 100)));
-  const mpPct = Math.max(0, Math.min(100, Math.round((currentMp / totals.maxMp) * 100)));
+
+  const stopMovementInputs = () => {
+    pressedKeysRef.current.clear();
+    touchVecRef.current = {dx: 0, dy: 0};
+    setTouchVector({dx: 0, dy: 0});
+    setActiveVector({dx: 0, dy: 0});
+  };
+
+  const handleActionAttack = () => {
+    if (isUiLocked) return;
+    onStepSound();
+    stopMovementInputs();
+    setQuickMenuOpen(false);
+    setSystemMenuOpen(false);
+    if (nearbyMonster) {
+      persistWorldSave('auto');
+      onOpenBattle(nearbyMonster.id);
+      return;
+    }
+    setEncounterModalOpen(true);
+  };
+
+  const handleActionInteract = () => {
+    if (
+      isUiLocked ||
+      isDialogueOpenRef.current ||
+      performance.now() < dialogueActionLockUntilRef.current
+    ) {
+      return;
+    }
+    setQuickMenuOpen(false);
+    setSystemMenuOpen(false);
+    if (nearbyNpc) {
+      handleOpenDialogue(nearbyNpc);
+      return;
+    }
+    if (nearbyMonster) {
+      onStepSound();
+      stopMovementInputs();
+      persistWorldSave('auto');
+      onOpenBattle(nearbyMonster.id);
+      return;
+    }
+    onBumpSound();
+    showQuickNotice('อยู่ไกลจาก NPC หรือมอนสเตอร์ กรุณาเดินเข้าไปใกล้แล้วแตะ "โต้ตอบ"');
+  };
+
+  const canInteractNow = nearbyNpc !== null || nearbyMonster !== null;
 
   return (
     <section
-      aria-label="หน้าจอ Pixel World หมู่บ้านเริ่มต้น"
-      className="py-3 sm:py-5 lg:py-6 [@media(orientation:landscape)_and_(max-height:560px)]:py-0 landscape-cockpit-viewport [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:overflow-hidden [@media(orientation:landscape)_and_(max-height:560px)]:bg-[#0A0D1B]"
+      aria-label="หน้าจอเกม EduSpace RPG หมู่บ้านเริ่มต้น"
+      className="py-2 sm:py-4 lg:py-5 [@media(orientation:landscape)_and_(max-height:560px)]:py-0 landscape-cockpit-viewport [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:overflow-hidden [@media(orientation:landscape)_and_(max-height:560px)]:bg-[#0A0D1B]"
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-2.5 sm:space-y-3 [@media(orientation:landscape)_and_(max-height:560px)]:max-w-none [@media(orientation:landscape)_and_(max-height:560px)]:w-full [@media(orientation:landscape)_and_(max-height:560px)]:h-full [@media(orientation:landscape)_and_(max-height:560px)]:pl-[max(0.375rem,var(--safe-left))] [@media(orientation:landscape)_and_(max-height:560px)]:pr-[max(0.375rem,var(--safe-right))] [@media(orientation:landscape)_and_(max-height:560px)]:pt-[max(0.25rem,var(--safe-top))] [@media(orientation:landscape)_and_(max-height:560px)]:pb-[max(0.25rem,var(--safe-bottom))] [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:gap-1 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-0">
-        {/* Redesigned Compact Top HUD (Low height, clear HP/MP/EXP bars, System sub-menu & Hide HUD toggle) */}
+        {/* Unified Compact Top HUD — Royal Navy & Gold (Portrait, Name, Level | Real-time HP/MP/EXP | Gold & System) */}
         {!hudHidden && (
-          <header className="relative z-40 hud-bar-surface px-2 py-1.5 sm:px-3 sm:py-2 [@media(orientation:landscape)_and_(max-height:560px)]:px-2 [@media(orientation:landscape)_and_(max-height:560px)]:py-1 shrink-0">
+          <header className="relative z-40 hud-bar-surface px-2 py-1.5 sm:px-3 sm:py-2 [@media(orientation:landscape)_and_(max-height:560px)]:px-2 [@media(orientation:landscape)_and_(max-height:560px)]:py-1 shrink-0 border-2 border-[#D4AF37]/80">
             <div className="flex items-center justify-between gap-2 sm:gap-3">
-              {/* Left: Portrait + Name + Level + Gold */}
-              <div className="flex items-center gap-2 min-w-0 shrink-0">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 [@media(orientation:landscape)_and_(max-height:560px)]:w-8 [@media(orientation:landscape)_and_(max-height:560px)]:h-8 border-2 border-[#F5B82E] bg-[#141833] shrink-0 overflow-hidden">
+              {/* Top-Left: Character Portrait + Name + Level */}
+              <button
+                type="button"
+                onClick={handleOpenStatus}
+                aria-label="เปิดหน้าต่างสถานะตัวละคร"
+                className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 text-left cursor-pointer active:scale-[0.98]"
+              >
+                <div className="w-9 h-9 sm:w-10 sm:h-10 [@media(orientation:landscape)_and_(max-height:560px)]:w-8 [@media(orientation:landscape)_and_(max-height:560px)]:h-8 border-2 border-[#F5B82E] bg-[#141833] shrink-0 overflow-hidden">
                   <PixelImage
                     src={classInfo.imageSrc}
                     alt={`ตัวละคร ${character.callsign}`}
@@ -1164,82 +1285,96 @@ export function GameWorld({
                   />
                 </div>
                 <div className="min-w-0 leading-tight">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[68px] sm:max-w-[140px]">
+                  <div className="flex items-center gap-1">
+                    <span className="font-thai text-xs sm:text-sm font-bold text-white truncate max-w-[66px] sm:max-w-[132px]">
                       {character.callsign}
                     </span>
-                    <span className="font-pixel text-[9px] sm:text-[10px] text-[#F5B82E] inline-flex items-center gap-1 tabular-nums shrink-0">
+                    <span className="font-pixel text-[9px] sm:text-[10px] text-[#F5B82E] inline-flex items-center gap-0.5 tabular-nums shrink-0">
                       <span>LV.{progression.level}</span>
                       {progression.isMaxTier && (
-                        <span className="px-1 py-[1px] text-[7.5px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                        <span className="px-1 py-[1px] text-[7px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
                           MAX
                         </span>
                       )}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-[#9AA6D6]">
-                    <span className="inline-flex items-center gap-0.5 font-pixel text-[9px] sm:text-[10px] text-[#FDE68A] tabular-nums shrink-0">
-                      <PixelCoinIcon className="w-3 h-3 shrink-0" />
-                      {playerGold}G
-                    </span>
-                    <span className="hidden md:inline text-[#475596]">·</span>
-                    <span className="hidden md:inline truncate max-w-[140px]">{zoneLabel}</span>
+                  <div className="font-thai text-[10px] text-[#B8C4F0] truncate max-w-[116px] sm:max-w-[180px] hidden sm:block">
+                    {zoneLabel}
                   </div>
                 </div>
-              </div>
+              </button>
 
-              {/* Center: Compact Color-Coded HP / MP / EXP Bars */}
-              <div className="flex-1 min-w-[160px] max-w-[460px] grid grid-cols-[minmax(0,0.88fr)_minmax(0,0.88fr)_minmax(0,1.28fr)] gap-1.5 sm:gap-2.5">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center justify-between gap-0.5 text-[8.5px] sm:text-[9.5px] font-pixel leading-none whitespace-nowrap">
-                    <span className="text-[#EF4444] shrink-0">HP</span>
-                    <span className="text-white tabular-nums truncate">
-                      {currentHp}/{totals.maxHp}
-                    </span>
-                  </div>
-                  <div className="h-2 sm:h-2.5 bg-[#080B18] border border-[#3C4678] p-[1px]">
+              {/* Center: Real-Time Smooth HP / MP / EXP Bars */}
+              <div className="flex-1 min-w-[146px] max-w-[470px] grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.22fr)] gap-1.5 sm:gap-2.5 items-center">
+                <SmoothVitalBar
+                  label="HP"
+                  current={currentHp}
+                  max={totals.maxHp}
+                  colorClass="bg-[#EF4444]"
+                  highlightClass="bg-[#FCA5A5]"
+                  ghostClass="bg-[#FDE68A]"
+                  labelColorClass="text-[#FB7185]"
+                  healFlashClass="bg-[#4ADE80]/45"
+                  barHeightClass="h-3 sm:h-[14px]"
+                />
+
+                <SmoothVitalBar
+                  label="MP"
+                  current={currentMp}
+                  max={totals.maxMp}
+                  colorClass="bg-[#2563EB]"
+                  highlightClass="bg-[#60A5FA]"
+                  ghostClass="bg-[#7DD3FC]"
+                  labelColorClass="text-[#60A5FA]"
+                  healFlashClass="bg-[#7DD3FC]/45"
+                  barHeightClass="h-3 sm:h-[14px]"
+                />
+
+                <div className="min-w-0 flex items-center gap-1">
+                  <span className="font-pixel text-[8.5px] sm:text-[9.5px] text-[#F5B82E] leading-none shrink-0">
+                    EXP
+                  </span>
+                  <div
+                    role="progressbar"
+                    aria-label={
+                      progression.isMaxTier
+                        ? 'EXP เต็มระดับสูงสุด MAX'
+                        : `EXP ${progression.xpIntoLevel} จาก ${progression.xpNeededForLevel}`
+                    }
+                    aria-valuenow={progression.progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="relative flex-1 min-w-[54px] h-3 sm:h-[14px] bg-[#060914] border border-[#323C6B] p-[1px] overflow-hidden"
+                  >
                     <div
-                      className="h-full bg-[#EF4444] transition-all duration-200"
-                      style={{width: `${hpPct}%`}}
+                      className="h-full bg-[#F5B82E] transition-[width] duration-300 ease-out"
+                      style={{width: `${progression.progressPercent}%`}}
                     />
-                  </div>
-                </div>
-
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center justify-between gap-0.5 text-[8.5px] sm:text-[9.5px] font-pixel leading-none whitespace-nowrap">
-                    <span className="text-[#38BDF8] shrink-0">MP</span>
-                    <span className="text-white tabular-nums truncate">
-                      {currentMp}/{totals.maxMp}
-                    </span>
-                  </div>
-                  <div className="h-2 sm:h-2.5 bg-[#080B18] border border-[#3C4678] p-[1px]">
-                    <div
-                      className="h-full bg-[#38BDF8] transition-all duration-200"
-                      style={{width: `${mpPct}%`}}
-                    />
-                  </div>
-                </div>
-
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center justify-between gap-1 text-[8px] sm:text-[9px] font-pixel leading-none whitespace-nowrap">
-                    <span className="text-[#F5B82E] shrink-0">EXP</span>
-                    <span className="text-[#FDE68A] tabular-nums truncate">
+                    <span
+                      className="font-pixel text-[7px] sm:text-[8px] leading-none text-white tabular-nums absolute inset-0 flex items-center justify-center whitespace-nowrap select-none px-0.5"
+                      style={{
+                        textShadow:
+                          '0 1px 0 #050711, 1px 0 0 #050711, -1px 0 0 #050711, 0 -1px 0 #050711',
+                      }}
+                    >
                       {progression.isMaxTier
                         ? 'MAX'
                         : `${progression.progressPercent}% (${progression.xpIntoLevel}/${progression.xpNeededForLevel})`}
                     </span>
                   </div>
-                  <div className="h-2 sm:h-2.5 bg-[#080B18] border border-[#3C4678] p-[1px]">
-                    <div
-                      className="h-full bg-[#F5B82E] transition-[width] duration-300 ease-out"
-                      style={{width: `${progression.progressPercent}%`}}
-                    />
-                  </div>
                 </div>
               </div>
 
-              {/* Right: Hide HUD Toggle + System Sub-menu (Save, Status, Sound, Forge, Class, Exit) */}
-              <div ref={systemMenuRef} className="relative flex items-center gap-1 shrink-0">
+              {/* Right: Gold Badge + Hide HUD + System Menu */}
+              <div ref={systemMenuRef} className="relative flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <div
+                  aria-label={`ทองคำ ${playerGold} เหรียญ`}
+                  className="inline-flex items-center gap-1 px-2 py-1 min-h-[36px] sm:min-h-[40px] bg-[#1D1A11] border border-[#F5B82E] text-[#FDE68A] font-pixel text-[9px] sm:text-[10px] tabular-nums whitespace-nowrap shrink-0"
+                >
+                  <PixelCoinIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{playerGold}G</span>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1250,7 +1385,7 @@ export function GameWorld({
                   }}
                   aria-label="ซ่อนแถบ HUD"
                   title="ซ่อน HUD"
-                  className="inline-flex items-center justify-center min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#3C4678] text-[#C8D0F0] cursor-pointer transition-colors"
+                  className="inline-flex items-center justify-center min-w-[38px] sm:min-w-[42px] min-h-[38px] sm:min-h-[42px] bg-[#161B36] hover:bg-[#212952] border border-[#3C4678] text-[#C8D0F0] cursor-pointer transition-colors"
                 >
                   <EyeOff className="w-4 h-4 shrink-0" />
                 </button>
@@ -1264,8 +1399,8 @@ export function GameWorld({
                   }}
                   aria-expanded={systemMenuOpen}
                   aria-label="เมนูตั้งค่าและระบบ"
-                  title="Settings / Save / Exit"
-                  className={`inline-flex items-center justify-center gap-1.5 px-2.5 min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] border font-pixel text-[10px] cursor-pointer transition-colors ${
+                  title="ระบบ / บันทึกเกม / ออก"
+                  className={`inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 min-w-[38px] sm:min-w-[42px] min-h-[38px] sm:min-h-[42px] border font-thai font-bold text-xs cursor-pointer transition-colors whitespace-nowrap ${
                     systemMenuOpen
                       ? 'bg-[#F5B82E] border-[#FFF3C4] text-[#0D1021]'
                       : 'bg-[#161B36] hover:bg-[#212952] border-[#4B5896] text-white'
@@ -1276,19 +1411,19 @@ export function GameWorld({
                   ) : (
                     <Settings className="w-4 h-4 text-[#F5B82E] shrink-0" />
                   )}
-                  <span className="hidden sm:inline">System</span>
+                  <span className="hidden md:inline">ระบบ</span>
                 </button>
 
-                {/* System Dropdown Sub-menu */}
+                {/* System Dropdown Sub-menu (Thai Primary) */}
                 {systemMenuOpen && (
                   <div
                     role="menu"
                     aria-label="เมนูระบบเกม"
-                    className="menu-pop-in absolute top-[calc(100%+6px)] right-0 z-50 w-56 max-w-[calc(100vw-24px)] p-2 bg-[#0D1021]/96 border-2 border-[#4B5896] shadow-2xl space-y-1.5"
+                    className="menu-pop-in absolute top-[calc(100%+6px)] right-0 z-50 w-56 max-w-[calc(100vw-24px)] p-2 bg-[#0D1021]/96 border-2 border-[#F5B82E] shadow-2xl space-y-1.5"
                   >
-                    <div className="px-2 py-1 border-b border-[#252D57] flex items-center justify-between text-[10px] text-[#9AA6D6] tabular-nums">
-                      <span>{lastSaveMode === 'manual' ? 'Manual Save' : 'Auto Save'}</span>
-                      <span className="font-pixel text-[#2EE59D]">
+                    <div className="px-2 py-1 border-b border-[#252D57] flex items-center justify-between font-thai text-[11px] text-[#9AA6D6] tabular-nums">
+                      <span>{lastSaveMode === 'manual' ? 'บันทึกด้วยตนเอง' : 'บันทึกอัตโนมัติ'}</span>
+                      <span className="font-pixel text-[9px] text-[#2EE59D]">
                         {formatSaveTime(lastSavedAt)}
                       </span>
                     </div>
@@ -1300,20 +1435,20 @@ export function GameWorld({
                         setSystemMenuOpen(false);
                         persistWorldSave('manual');
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] text-xs font-semibold text-white cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] font-thai text-xs font-semibold text-white cursor-pointer"
                     >
                       <Save className="w-4 h-4 text-[#2EE59D] shrink-0" />
-                      <span>Save Game</span>
+                      <span>บันทึกเกม</span>
                     </button>
 
                     <button
                       type="button"
                       role="menuitem"
                       onClick={handleOpenStatus}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] text-xs font-semibold text-white cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] font-thai text-xs font-semibold text-white cursor-pointer"
                     >
                       <Shield className="w-4 h-4 text-[#F5B82E] shrink-0" />
-                      <span>Character Status</span>
+                      <span>สถานะตัวละคร</span>
                     </button>
 
                     <button
@@ -1324,24 +1459,24 @@ export function GameWorld({
                         persistWorldSave('auto');
                         onOpenBlacksmith();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] text-xs font-semibold text-[#FED7AA] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] font-thai text-xs font-semibold text-[#FED7AA] cursor-pointer"
                     >
                       <Hammer className="w-4 h-4 text-[#F97316] shrink-0" />
-                      <span>Blacksmith Forge</span>
+                      <span>โรงตีเหล็ก</span>
                     </button>
 
                     <button
                       type="button"
                       role="menuitem"
                       onClick={onToggleSound}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] text-xs font-semibold text-white cursor-pointer"
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] font-thai text-xs font-semibold text-white cursor-pointer"
                     >
                       <span className="inline-flex items-center gap-2.5">
                         <PixelSpeakerIcon muted={!soundEnabled} className="w-4 h-4 shrink-0" />
-                        <span>Sound Effects</span>
+                        <span>เสียงเอฟเฟกต์</span>
                       </span>
-                      <span className={`font-pixel text-[9px] ${soundEnabled ? 'text-[#2EE59D]' : 'text-[#9AA6D6]'}`}>
-                        {soundEnabled ? 'ON' : 'OFF'}
+                      <span className={`font-thai text-[11px] font-bold ${soundEnabled ? 'text-[#2EE59D]' : 'text-[#9AA6D6]'}`}>
+                        {soundEnabled ? 'เปิด' : 'ปิด'}
                       </span>
                     </button>
 
@@ -1352,10 +1487,10 @@ export function GameWorld({
                         setSystemMenuOpen(false);
                         handleResetSpawn();
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] text-xs font-semibold text-white cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] font-thai text-xs font-semibold text-white cursor-pointer"
                     >
                       <RotateCcw className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                      <span>Reset Position</span>
+                      <span>กลับจุดเริ่มต้น</span>
                     </button>
 
                     <div className="pt-1 border-t border-[#252D57] grid grid-cols-2 gap-1.5">
@@ -1367,7 +1502,7 @@ export function GameWorld({
                           persistWorldSave('auto');
                           onChangeCharacter();
                         }}
-                        className="flex items-center justify-center gap-1 px-2 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] text-[11px] font-semibold text-[#C8D0F0] cursor-pointer"
+                        className="flex items-center justify-center gap-1 px-2 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#2C3668] font-thai text-[11px] font-semibold text-[#C8D0F0] cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                         <span>อาชีพ</span>
@@ -1381,10 +1516,10 @@ export function GameWorld({
                           persistWorldSave('auto');
                           onBackHome();
                         }}
-                        className="flex items-center justify-center gap-1 px-2 py-2 min-h-[44px] bg-[#281523] hover:bg-[#3A1C32] border border-[#7A3049] text-[11px] font-semibold text-[#FECDD3] cursor-pointer"
+                        className="flex items-center justify-center gap-1 px-2 py-2 min-h-[44px] bg-[#281523] hover:bg-[#3A1C32] border border-[#7A3049] font-thai text-[11px] font-semibold text-[#FECDD3] cursor-pointer"
                       >
                         <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                        <span>Exit</span>
+                        <span>หน้าหลัก</span>
                       </button>
                     </div>
                   </div>
@@ -1397,7 +1532,7 @@ export function GameWorld({
         {/* Main Responsive Game Stage (Landscape Full-Screen Cockpit / Portrait & Desktop Grid) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 [@media(orientation:landscape)_and_(max-height:560px)]:block [@media(orientation:landscape)_and_(max-height:560px)]:flex-1 [@media(orientation:landscape)_and_(max-height:560px)]:min-h-0 gap-3 sm:gap-4 items-stretch">
           {/* 2D Top-Down Pixel World Canvas */}
-          <div className="lg:col-span-8 border-2 border-[#2C3668] bg-[#0B0E1D] relative overflow-hidden h-[360px] sm:h-[460px] lg:h-[560px] [@media(orientation:landscape)_and_(max-height:560px)]:h-full [@media(orientation:landscape)_and_(max-height:560px)]:w-full min-h-[240px] shadow-lg">
+          <div className="lg:col-span-8 border-2 border-[#2C3668] bg-[#0B0E1D] relative overflow-hidden overscroll-none touch-none h-[360px] sm:h-[460px] lg:h-[560px] [@media(orientation:landscape)_and_(max-height:560px)]:h-full [@media(orientation:landscape)_and_(max-height:560px)]:w-full min-h-[240px] shadow-lg">
             <WorldMap
               ref={worldMapRef}
               playerPos={playerPos}
@@ -1408,6 +1543,10 @@ export function GameWorld({
               nearbyNpcId={nearbyNpc?.id ?? null}
               talkingNpcId={activeNpc?.id ?? null}
               onTalkNpc={handleOpenDialogue}
+              onNpcTooFar={(npc) => {
+                onBumpSound();
+                showQuickNotice(`อยู่ไกลจาก ${npc.name} เกินไป กรุณาเดินเข้าไปใกล้ขึ้น`);
+              }}
               nearbyMonsterId={nearbyMonster?.id ?? null}
               onEngageMonster={(monster) => {
                 setQuickMenuOpen(false);
@@ -1435,15 +1574,9 @@ export function GameWorld({
               </button>
             )}
 
-            {/* Compact Floating Player Status Panel (Live LV, HP & MP with smooth animations) */}
-            {!isUiLocked && (
-              <div
-                className={`absolute z-30 transition-[top,left] duration-150 ${
-                  hudHidden
-                    ? 'top-[54px] left-1.5 sm:top-2 sm:left-[88px] [@media(orientation:landscape)_and_(max-height:560px)]:top-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:left-[86px]'
-                    : 'top-1.5 left-1.5 sm:top-2 sm:left-2'
-                }`}
-              >
+            {/* Compact Floating Player Status Panel (Shown only when top HUD is hidden to prevent duplicate bars) */}
+            {!isUiLocked && hudHidden && (
+              <div className="absolute z-30 top-[54px] left-1.5 sm:top-2 sm:left-[88px] [@media(orientation:landscape)_and_(max-height:560px)]:top-1.5 [@media(orientation:landscape)_and_(max-height:560px)]:left-[86px]">
                 <PlayerStatusPanel
                   level={progression.level}
                   hp={currentHp}
@@ -1464,15 +1597,15 @@ export function GameWorld({
               viewportHeight={viewportHeight}
             />
 
-            {/* Compact Save/Collision Toast Overlay (Positioned cleanly below Player Status Panel) */}
+            {/* Compact Save/Action/Collision Toast Overlay (Non-blocking top-left edge) */}
             {(saveNotice || (bumpNotice && !nearbyNpc && !nearbyMonster)) && !isUiLocked && (
               <div
                 role="status"
                 className={`flex items-center gap-1.5 absolute ${
                   hudHidden
                     ? 'top-[106px] sm:top-[64px] [@media(orientation:landscape)_and_(max-height:560px)]:top-[60px]'
-                    : 'top-[58px] sm:top-[64px]'
-                } left-1.5 sm:left-2 z-30 max-w-[56%] px-2.5 py-1 bg-[#0D1021]/90 border border-[#F5B82E] text-[11px] text-[#FDE68A] shadow-md pointer-events-none`}
+                    : 'top-2 sm:top-2.5'
+                } left-1.5 sm:left-2 z-30 max-w-[58%] px-2.5 py-1 bg-[#0D1021]/92 border border-[#F5B82E] font-thai text-[11px] text-[#FDE68A] leading-snug shadow-md pointer-events-none`}
               >
                 {saveNotice ? (
                   <>
@@ -1503,33 +1636,8 @@ export function GameWorld({
               />
             </div>
 
-            {/* Bottom-Right Collapsible Pixel Art Quick Menu + Contextual Talk/Fight Action */}
+            {/* Bottom-Right Multi-Touch Action Cluster (Attack, Skill, Interact) + Thai Quick Menu */}
             <div className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 z-30 flex flex-col items-end gap-2">
-              {nearbyNpc && !isUiLocked && (
-                <button
-                  type="button"
-                  onClick={() => handleOpenDialogue(nearbyNpc)}
-                  className="hidden [@media(orientation:landscape)_and_(max-height:560px)]:inline-flex pixel-btn-primary items-center justify-center gap-2 px-3.5 min-h-[44px] text-xs font-bold shadow-xl whitespace-nowrap cursor-pointer"
-                >
-                  <MessageSquare className="w-4 h-4 shrink-0" />
-                  <span>พูดคุย · {nearbyNpc.name}</span>
-                </button>
-              )}
-
-              {!nearbyNpc && nearbyMonster && !isUiLocked && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    persistWorldSave('auto');
-                    onOpenBattle(nearbyMonster.id);
-                  }}
-                  className="hidden [@media(orientation:landscape)_and_(max-height:560px)]:inline-flex pixel-btn-primary items-center justify-center gap-2 px-3.5 min-h-[44px] text-xs font-bold shadow-xl whitespace-nowrap cursor-pointer"
-                >
-                  <Swords className="w-4 h-4 shrink-0" />
-                  <span>ต่อสู้ · {nearbyMonster.nameThai}</span>
-                </button>
-              )}
-
               <QuickMenu
                 isOpen={quickMenuOpen}
                 onToggle={() => {
@@ -1540,12 +1648,11 @@ export function GameWorld({
                 onClose={() => setQuickMenuOpen(false)}
                 readyToClaimCount={readyToClaimCount}
                 disabled={isUiLocked}
+                miniMapOpen={miniMapOpen}
+                onToggleMap={handleToggleMiniMap}
                 onOpenBattle={() => {
                   onStepSound();
-                  pressedKeysRef.current.clear();
-                  touchVecRef.current = {dx: 0, dy: 0};
-                  setTouchVector({dx: 0, dy: 0});
-                  setActiveVector({dx: 0, dy: 0});
+                  stopMovementInputs();
                   setSystemMenuOpen(false);
                   setEncounterModalOpen(true);
                 }}
@@ -1561,7 +1668,111 @@ export function GameWorld({
                   persistWorldSave('auto');
                   onOpenInventory();
                 }}
+                onOpenEquipment={() => {
+                  persistWorldSave('auto');
+                  onOpenInventory();
+                }}
+                onOpenShop={() => {
+                  persistWorldSave('auto');
+                  onOpenShop();
+                }}
               />
+
+              {/* Dedicated Large Multi-Touch Action Buttons (Landscape Cockpit) */}
+              <div className="hidden [@media(orientation:landscape)_and_(max-height:560px)]:flex items-end gap-2">
+                {/* Interact Button */}
+                <button
+                  type="button"
+                  disabled={isUiLocked}
+                  aria-label={
+                    nearbyNpc
+                      ? `โต้ตอบ ${nearbyNpc.name}`
+                      : nearbyMonster
+                        ? `ต่อสู้ ${nearbyMonster.nameThai}`
+                        : 'โต้ตอบ'
+                  }
+                  onPointerDown={(e) => {
+                    if (isUiLocked || isDialogueOpenRef.current) return;
+                    if (activeInteractPointerIdRef.current !== null) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    activeInteractPointerIdRef.current = e.pointerId;
+                    setPressedActionBtn('interact');
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore synthetic events lacking pointer capture support
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    if (activeInteractPointerIdRef.current !== e.pointerId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    activeInteractPointerIdRef.current = null;
+                    setPressedActionBtn(null);
+                    handleActionInteract();
+                  }}
+                  onPointerCancel={(e) => {
+                    if (activeInteractPointerIdRef.current !== e.pointerId) return;
+                    activeInteractPointerIdRef.current = null;
+                    setPressedActionBtn(null);
+                  }}
+                  onPointerLeave={(e) => {
+                    if (activeInteractPointerIdRef.current !== e.pointerId) return;
+                    activeInteractPointerIdRef.current = null;
+                    setPressedActionBtn(null);
+                  }}
+                  onLostPointerCapture={() => {
+                    activeInteractPointerIdRef.current = null;
+                    setPressedActionBtn(null);
+                  }}
+                  onClick={(e) => {
+                    // Pointer taps are finalized on pointerup to avoid click-through into dialogue
+                    if (e.detail !== 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleActionInteract();
+                  }}
+                  className={`min-w-[54px] min-h-[54px] rounded-full border-2 flex flex-col items-center justify-center gap-0.5 shadow-lg touch-none transition-transform cursor-pointer ${
+                    pressedActionBtn === 'interact' ? 'scale-90' : ''
+                  } ${
+                    canInteractNow && !isUiLocked
+                      ? 'bg-[#2EE59D] border-[#D1FAE5] text-[#0D1021]'
+                      : 'bg-[#132433]/92 border-[#2EE59D]/75 text-[#D1FAE5]'
+                  } ${isUiLocked ? 'opacity-45 cursor-not-allowed' : ''}`}
+                >
+                  <Hand className="w-4 h-4 shrink-0" />
+                  <span className="font-thai text-[10px] font-bold leading-none">
+                    โต้ตอบ
+                  </span>
+                </button>
+
+                {/* Primary Attack Button */}
+                <button
+                  type="button"
+                  disabled={isUiLocked}
+                  aria-label={nearbyMonster ? `โจมตี ${nearbyMonster.nameThai}` : 'โจมตีปกติ'}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPressedActionBtn('attack');
+                    handleActionAttack();
+                  }}
+                  onPointerUp={() => setPressedActionBtn(null)}
+                  onPointerCancel={() => setPressedActionBtn(null)}
+                  onPointerLeave={() => setPressedActionBtn(null)}
+                  className={`min-w-[68px] min-h-[68px] rounded-full border-[3px] flex flex-col items-center justify-center gap-0.5 shadow-xl touch-none transition-transform cursor-pointer ${
+                    pressedActionBtn === 'attack'
+                      ? 'bg-[#FB7185] border-[#FFE4E6] text-[#0D1021] scale-90'
+                      : 'bg-[#BE123C] border-[#F5B82E] text-[#FFF1F2]'
+                  } ${isUiLocked ? 'opacity-45 cursor-not-allowed' : ''}`}
+                >
+                  <Swords className="w-6 h-6 shrink-0" />
+                  <span className="font-thai text-[11px] font-bold leading-none">
+                    โจมตี
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Portrait / Desktop Floating "พูดคุย" or "ต่อสู้" Prompt Button */}
@@ -1618,10 +1829,37 @@ export function GameWorld({
               totalNpcCount={VILLAGE_NPCS.length}
             />
 
+            {/* Action Buttons Row for Desktop / Portrait Fallback */}
+            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-[#262E59]">
+              <button
+                type="button"
+                disabled={isUiLocked}
+                onClick={handleActionAttack}
+                className="inline-flex flex-col items-center justify-center gap-1 py-2.5 min-h-[50px] bg-[#BE123C] hover:bg-[#E11D48] border-2 border-[#F5B82E] font-thai text-xs font-bold text-[#FFF1F2] active:scale-95 disabled:opacity-45 cursor-pointer"
+              >
+                <Swords className="w-4 h-4 shrink-0" />
+                <span>โจมตี</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isUiLocked}
+                onClick={handleActionInteract}
+                className={`inline-flex flex-col items-center justify-center gap-1 py-2.5 min-h-[50px] border-2 font-thai text-xs font-bold active:scale-95 disabled:opacity-45 cursor-pointer ${
+                  canInteractNow
+                    ? 'bg-[#2EE59D] border-[#D1FAE5] text-[#0D1021]'
+                    : 'bg-[#132433] border-[#2EE59D]/75 text-[#D1FAE5]'
+                }`}
+              >
+                <Hand className="w-4 h-4 shrink-0" />
+                <span>โต้ตอบ</span>
+              </button>
+            </div>
+
             {/* Compact Map Legend (Desktop / Tall Mobile) */}
-            <div className="hidden sm:grid grid-cols-2 gap-2 pt-3 border-t border-[#262E59] text-xs text-[#C8D0F0]">
-              <div>เดินใกล้ NPC แล้วแตะ "พูดคุย"</div>
-              <div>บันทึกอัตโนมัติ + ปุ่ม Save Now</div>
+            <div className="hidden sm:grid grid-cols-2 gap-2 pt-2 border-t border-[#262E59] font-thai text-xs text-[#C8D0F0]">
+              <div>เดินใกล้ NPC แล้วแตะ "โต้ตอบ"</div>
+              <div>บันทึกอัตโนมัติ + ปุ่มบันทึกเกม</div>
             </div>
           </div>
         </div>

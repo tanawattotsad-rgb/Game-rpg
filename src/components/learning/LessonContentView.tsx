@@ -8,16 +8,27 @@ import {
   List,
   Lock,
   PlayCircle,
+  Sparkles,
   Target,
 } from 'lucide-react';
 import {isLessonUnlocked} from '../../data/learningData';
 import type {LessonBlueprint, SubjectDefinition} from '../../types/rpg';
 import {LessonDiagram} from './LessonDiagram';
 
+interface LessonCompletionOutcome {
+  xpEarned: number;
+  alreadyCompleted: boolean;
+  leveledUp: boolean;
+  prevLevel: number;
+  nextLevel: number;
+  nextRankTitle: string;
+}
+
 interface LessonContentViewProps {
   subject: SubjectDefinition;
   lesson: LessonBlueprint;
   completedLessonIds: string[];
+  lastCompletionOutcome?: LessonCompletionOutcome | null;
   onCompleteLesson: (lesson: LessonBlueprint) => void;
   onSelectLesson: (lesson: LessonBlueprint) => void;
   onBackToList: () => void;
@@ -27,6 +38,7 @@ export function LessonContentView({
   subject,
   lesson,
   completedLessonIds,
+  lastCompletionOutcome = null,
   onCompleteLesson,
   onSelectLesson,
   onBackToList,
@@ -102,6 +114,21 @@ export function LessonContentView({
             <span className="inline-flex items-center gap-1 text-[#9AA6D6] tabular-nums">
               <Clock className="w-3.5 h-3.5 text-[#38BDF8]" aria-hidden="true" />
               ~{lesson.durationMinutes} นาที
+            </span>
+            <span aria-hidden="true" className="text-[#45518F]">
+              ·
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 font-pixel text-[11px] tabular-nums ${
+                isCompleted ? 'text-[#2EE59D]' : 'text-[#F5B82E]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {isCompleted
+                  ? `รับแล้ว +${lesson.xpReward} EXP`
+                  : `รางวัล +${lesson.xpReward} EXP`}
+              </span>
             </span>
           </div>
 
@@ -280,23 +307,36 @@ export function LessonContentView({
         } p-4 sm:p-5 bg-[#12162F] space-y-3`}
       >
         {isCompleted ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2
-                className="w-5 h-5 text-[#2EE59D] shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-sm sm:text-base font-bold text-[#A7F3D0]">
-                  เรียนจบบทเรียนนี้แล้ว และบันทึกความคืบหน้าลง LocalStorage แล้ว
-                </p>
-                <p className="text-xs text-[#9AA6D6] mt-0.5">
-                  {nextLesson
-                    ? 'ปลดล็อกบทเรียนถัดไปเรียบร้อย สามารถกดปุ่ม "บทเรียนถัดไป" ด้านล่างได้เลย'
-                    : 'ยอดเยี่ยม! คุณเรียนครบทุกบทในวิชานี้แล้ว (ระบบ Quiz และ EXP จะเปิดใน Phase ถัดไป)'}
-                </p>
+          <div className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className="w-5 h-5 text-[#2EE59D] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-sm sm:text-base font-bold text-[#A7F3D0]">
+                    เรียนจบบทเรียนนี้แล้ว · รับรางวัล +{lesson.xpReward} EXP และบันทึกถาวรแล้ว
+                  </p>
+                  <p className="text-xs text-[#9AA6D6] mt-0.5">
+                    {nextLesson
+                      ? 'ปลดล็อกบทเรียนถัดไปเรียบร้อย สามารถทบทวนซ้ำได้ตลอดโดยไม่รับ EXP ซ้ำ'
+                      : 'ยอดเยี่ยม! คุณเรียนครบทุกบทในวิชานี้แล้ว สามารถทำแบบทดสอบประจำวิชาเพื่อรับ EXP เพิ่มเติมได้เลย'}
+                  </p>
+                </div>
               </div>
+              <span className="font-pixel text-xs text-[#2EE59D] bg-[#0F2B23] border border-[#2EE59D] px-2.5 py-1.5 shrink-0 self-start sm:self-center tabular-nums">
+                +{lesson.xpReward} EXP (รับแล้ว)
+              </span>
             </div>
+
+            {lastCompletionOutcome?.leveledUp && (
+              <div className="px-3 py-2 bg-[#0F2B23] border border-[#2EE59D] text-xs sm:text-sm font-bold text-[#A7F3D0]">
+                LEVEL UP! เลื่อนระดับจาก LV.{lastCompletionOutcome.prevLevel} เป็น LV.
+                {lastCompletionOutcome.nextLevel} ({lastCompletionOutcome.nextRankTitle})
+                · ฟื้นฟู HP/MP เต็ม 100% แล้ว!
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -305,7 +345,9 @@ export function LessonContentView({
                 อ่านเนื้อหาและตัวอย่างครบแล้วใช่ไหม?
               </p>
               <p className="text-xs text-[#C8D0F0] mt-0.5">
-                กดบันทึกเพื่อทำเครื่องหมายว่าเรียนจบและปลดล็อกบทเรียนถัดไป
+                กดบันทึกเพื่อรับรางวัล{' '}
+                <strong className="text-[#F5B82E]">+{lesson.xpReward} EXP</strong>{' '}
+                (ครั้งแรกเท่านั้น) และปลดล็อกบทเรียนถัดไป
               </p>
             </div>
 
@@ -315,7 +357,7 @@ export function LessonContentView({
               className="pixel-btn-primary inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-bold shrink-0 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>บันทึกเรียนจบบทเรียนนี้</span>
+              <span>บันทึกเรียนจบ (+{lesson.xpReward} EXP)</span>
             </button>
           </div>
         )}

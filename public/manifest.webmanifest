@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "EduSpace RPG — ผจญภัยในโลกการเรียนรู้",
+  "short_name": "EduSpace",
+  "description": "เกม RPG การศึกษาแนว 2D Pixel Art ภาษาไทยบนเว็บมือถือ Android",
+  "lang": "th",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "theme_color": "#0D1021",
+  "background_color": "#0D1021",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

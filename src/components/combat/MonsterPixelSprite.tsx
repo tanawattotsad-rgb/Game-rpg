@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react';
+import {type CSSProperties, useEffect, useRef} from 'react';
 import type {MonsterId} from '../../types/rpg';
 import {
   getMonsterFrameIndex,
@@ -13,6 +13,7 @@ interface MonsterPixelSpriteProps {
   isTelegraphing?: boolean;
   isHit?: boolean;
   isDefeated?: boolean;
+  isChasing?: boolean;
   animState?: 'idle' | 'walk' | 'telegraph' | 'attack' | 'hit' | 'dead';
   facing?: 'left' | 'right';
   statusEffect?: 'slow' | 'freeze' | null;
@@ -32,6 +33,7 @@ export function MonsterPixelSprite({
   isTelegraphing = false,
   isHit = false,
   isDefeated = false,
+  isChasing = false,
   animState,
   facing = 'left',
   statusEffect = null,
@@ -54,10 +56,18 @@ export function MonsterPixelSprite({
               ? 'walk'
               : 'idle';
 
+  const activeChase = isChasing && effectiveState === 'walk' && statusEffect !== 'freeze';
+  const playbackMs =
+    activeChase
+      ? frameElapsedMs * 1.28
+      : statusEffect === 'slow' && effectiveState === 'walk'
+        ? frameElapsedMs * 0.72
+        : frameElapsedMs;
+
   const frameIdx =
     effectiveState === 'dead' || statusEffect === 'freeze'
       ? 0
-      : getMonsterFrameIndex(monsterId, effectiveState, frameElapsedMs);
+      : getMonsterFrameIndex(monsterId, effectiveState, playbackMs);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -153,9 +163,27 @@ export function MonsterPixelSprite({
   const wrapperClass =
     effectiveState === 'dead'
       ? 'monster-anim-death grayscale opacity-70'
-      : effectiveState === 'telegraph' && spec.isBoss
-        ? 'boss-warn-pulse'
-        : '';
+      : statusEffect === 'freeze'
+        ? ''
+        : effectiveState === 'hit'
+          ? 'monster-anim-hit'
+          : effectiveState === 'attack'
+            ? 'monster-anim-attack'
+            : effectiveState === 'telegraph'
+              ? spec.isBoss
+                ? 'boss-warn-pulse monster-anim-telegraph'
+                : 'monster-anim-telegraph'
+              : activeChase
+                ? 'monster-anim-chase'
+                : effectiveState === 'walk'
+                  ? 'monster-anim-walk'
+                  : 'monster-anim-idle';
+
+  const canvasStyle = {
+    imageRendering: 'pixelated',
+    transformOrigin: '50% 92%',
+    '--facing-dir': facing === 'right' ? 1 : -1,
+  } as CSSProperties;
 
   return (
     <canvas
@@ -164,14 +192,12 @@ export function MonsterPixelSprite({
       height={spec.frameHeight}
       data-monster-id={monsterId}
       data-anim-state={effectiveState}
+      data-chasing={activeChase ? 'true' : 'false'}
       data-frame={frameIdx}
       data-is-boss={spec.isBoss ? 'true' : 'false'}
       aria-hidden="true"
-      className={`${className} ${wrapperClass} block select-none`}
-      style={{
-        imageRendering: 'pixelated',
-        transformOrigin: '50% 92%',
-      }}
+      className={`${className} ${wrapperClass} block select-none will-change-transform`}
+      style={canvasStyle}
     />
   );
 }

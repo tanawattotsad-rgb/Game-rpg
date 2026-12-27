@@ -14,6 +14,10 @@ interface LearningHubHeaderProps {
   classInfo: CharacterClassInfo;
   level: number;
   rankTitle: string;
+  progressPercent: number;
+  xpIntoLevel: number;
+  xpNeededForLevel: number;
+  isMaxTier: boolean;
   subjectCount: number;
   completedLessons: number;
   totalLessons: number;
@@ -28,6 +32,10 @@ export function LearningHubHeader({
   classInfo,
   level,
   rankTitle,
+  progressPercent,
+  xpIntoLevel,
+  xpNeededForLevel,
+  isMaxTier,
   subjectCount,
   completedLessons,
   totalLessons,
@@ -112,10 +120,36 @@ export function LearningHubHeader({
             </div>
 
             <div
-              className="font-pixel text-xs font-bold"
+              className="font-pixel text-[11px] font-bold"
               style={{color: classInfo.accentHex}}
             >
               {character.englishName} · {character.thaiTitle}
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[10px] pt-0.5">
+              <span className="font-pixel text-[#F5B82E] shrink-0">EXP</span>
+              <div
+                className="pixel-bar-track h-2.5 flex-1 p-[1px]"
+                role="progressbar"
+                aria-label={
+                  isMaxTier
+                    ? 'EXP เต็มระดับสูงสุด MAX'
+                    : `EXP ${xpIntoLevel} จาก ${xpNeededForLevel}`
+                }
+                aria-valuenow={progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className="h-full bg-[#F5B82E] transition-[width] duration-300 ease-out"
+                  style={{width: `${progressPercent}%`}}
+                />
+              </div>
+              <span className="font-pixel text-[#FDE68A] tabular-nums whitespace-nowrap shrink-0">
+                {isMaxTier
+                  ? 'MAX'
+                  : `${progressPercent}% (${xpIntoLevel}/${xpNeededForLevel})`}
+              </span>
             </div>
           </div>
         </div>

@@ -75,6 +75,7 @@ import {
 import {TopDownPlayerSprite} from '../world/PixelWorldSprites';
 import {PlayerStatusPanel, SmoothVitalBar} from '../world/PlayerStatusPanel';
 import {VirtualControls} from '../world/VirtualControls';
+import {PixelGroundShadow} from '../world/WorldDepthLayers';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -108,6 +109,8 @@ interface FloatingPopup {
   tone: 'damage' | 'crit' | 'heal' | 'mp' | 'guard' | 'status' | 'miss';
   offsetX: number;
 }
+
+const ARENA_ZERO_COORDS = {x: 0, y: 0};
 
 interface BattleSummaryState {
   outcome: 'victory' | 'defeat' | 'escaped';
@@ -273,7 +276,7 @@ export function BattleArenaView({
   });
   const [walkFrame, setWalkFrame] = useState<0 | 1>(0);
   const [heroMoving, setHeroMoving] = useState(false);
-  const [heroAnim, setHeroAnim] = useState<'idle' | 'attack' | 'hit'>('idle');
+  const [heroAnim, setHeroAnim] = useState<'idle' | 'attack' | 'skill' | 'hit'>('idle');
   const [touchVec, setTouchVec] = useState<MovementVector>({dx: 0, dy: 0});
   const [enemies, setEnemies] = useState<ArenaEnemyEntity[]>(() =>
     createEncounterEnemies(monster, performance.now()),
@@ -335,6 +338,8 @@ export function BattleArenaView({
   const monsterVfxRef = useRef<MonsterVfxHandle | null>(null);
   const lastWalkToggleRef = useRef<number>(0);
   const lastStatePushRef = useRef<number>(0);
+  const heroMovingRef = useRef<boolean>(false);
+  const heroAnimSeqRef = useRef<number>(0);
 
   effectiveStatsRef.current = effectiveStats;
   combatSaveRef.current = combatSave;
@@ -361,6 +366,13 @@ export function BattleArenaView({
     }, ms);
     pendingTimeoutsRef.current.push(id);
   }, []);
+
+  const handleTouchVecChange = useCallback((v: MovementVector) => {
+    touchVecRef.current = v;
+    setTouchVec(v);
+  }, []);
+
+  const noop = useCallback(() => {}, []);
 
   const appendLog = useCallback((actor: BattleLogEntry['actor'], messageThai: string) => {
     const entry: BattleLogEntry = {
@@ -395,7 +407,7 @@ export function BattleArenaView({
       x: number,
       y: number,
       durationMs: number,
-      options?: {angleDeg?: number; radiusUnits?: number},
+      options?: {angleDeg?: number; radiusUnits?: number; colorHex?: string},
     ) => {
       const now = performance.now();
       const fx: ActiveVfxEffect = {
@@ -405,20 +417,25 @@ export function BattleArenaView({
         y,
         angleDeg: options?.angleDeg,
         radiusUnits: options?.radiusUnits,
+        colorHex: options?.colorHex,
         createdAtMs: now,
         durationMs,
       };
-      vfxRef.current = [...vfxRef.current.slice(-16), fx];
+      vfxRef.current = [...vfxRef.current.slice(-20), fx];
       setVfxEffects(vfxRef.current);
     },
     [],
   );
 
   const triggerHeroAnim = useCallback(
-    (state: 'attack' | 'hit', durationMs = 230) => {
+    (state: 'attack' | 'skill' | 'hit', durationMs = 230) => {
+      if (heroHpRef.current <= 0) return;
+      const token = ++heroAnimSeqRef.current;
       setHeroAnim(state);
       scheduleTimeout(() => {
-        setHeroAnim((prev) => (prev === state ? 'idle' : prev));
+        if (heroAnimSeqRef.current !== token) return;
+        if (heroHpRef.current <= 0) return;
+        setHeroAnim('idle');
       }, durationMs);
     },
     [scheduleTimeout],
@@ -466,6 +483,8 @@ export function BattleArenaView({
     defenseBuffPctRef.current = 0;
     worldSaveRef.current = loadedWorld;
     touchVecRef.current = {dx: 0, dy: 0};
+    heroMovingRef.current = false;
+    heroAnimSeqRef.current += 1;
 
     setBattleId(freshId);
     setBattleStatus('fighting');
@@ -731,10 +750,44 @@ export function BattleArenaView({
         );
       }
 
+      const hitColor =
+        skill.vfxType === 'fireball'
+          ? '#F97316'
+          : skill.vfxType === 'ice_shard'
+            ? '#38BDF8'
+            : skill.vfxType === 'lightning'
+              ? '#F5B82E'
+              : skill.vfxType === 'holy_light' || skill.vfxType === 'holy_nova'
+                ? '#FDE68A'
+                : skill.vfxType === 'piercing_arrow'
+                  ? '#38BDF8'
+                  : skill.vfxType === 'power_slash' || dmgRes.isCritical
+                    ? '#F5B82E'
+                    : '#FFFFFF';
+
+      spawnVfx('hit_flash', updated.x, updated.y, 150, {colorHex: hitColor});
+
+      if (dmgRes.isCritical) {
+        spawnVfx('crit_burst', updated.x, updated.y, 340, {colorHex: '#F5B82E'});
+      }
+
       if (skill.vfxType === 'fireball') {
         spawnVfx('explosion', updated.x, updated.y, 420);
       } else if (skill.vfxType === 'ice_shard') {
         spawnVfx('frost_burst', updated.x, updated.y, 400);
+      } else if (skill.vfxType === 'power_slash' || skill.vfxType === 'whirlwind') {
+        spawnVfx('heavy_impact', updated.x, updated.y, 380, {
+          radiusUnits: skill.vfxType === 'whirlwind' ? 2.2 : 1.7,
+          colorHex: skill.vfxType === 'power_slash' ? '#F5B82E' : '#CBD5E1',
+        });
+      } else if (
+        skill.vfxType === 'arrow' ||
+        skill.vfxType === 'multi_arrow' ||
+        skill.vfxType === 'piercing_arrow'
+      ) {
+        spawnVfx('arrow_impact', updated.x, updated.y, 210, {
+          colorHex: skill.vfxType === 'piercing_arrow' ? '#38BDF8' : '#FDE68A',
+        });
       }
 
       // Phase 4.12C: Monster Hit Sparks & Death Pixel Dissolve + Loot Burst
@@ -844,7 +897,8 @@ export function BattleArenaView({
         setHeroPos(heroPosRef.current);
       }
 
-      triggerHeroAnim('attack', 220);
+      const isBasicAttack = skill.id === basicAttackSkill.id;
+      triggerHeroAnim(isBasicAttack ? 'attack' : 'skill', isBasicAttack ? 230 : 340);
       onPlayAttackSound();
 
       // Healing component (Healer Heal / Holy Light / Holy Strike / Holy Nova)
@@ -864,9 +918,42 @@ export function BattleArenaView({
           spawnVfx('heal', hero.x, hero.y, 680);
         }
         if (skill.delivery === 'heal') {
+          spawnVfx('holy_aura', hero.x, hero.y, 620, {
+            radiusUnits: 2.2,
+            colorHex: '#FDE68A',
+          });
           appendLog('hero', `ใช้ ${skill.nameEnglish} ฟื้นฟู +${gained} HP`);
           return;
         }
+      }
+
+      // Sacred ground aura beneath caster (Healer offensive/nova skills)
+      if (
+        skill.delivery === 'heal' ||
+        skill.vfxType === 'holy_nova' ||
+        skill.vfxType === 'holy_light'
+      ) {
+        spawnVfx('holy_aura', hero.x, hero.y, 620, {
+          radiusUnits: skill.vfxType === 'holy_nova' ? (skill.aoeRadius ?? 3.6) : 2.2,
+          colorHex: '#FDE68A',
+        });
+      }
+
+      // Elemental ground magic circle beneath caster (Mage)
+      if (
+        skill.vfxType === 'fireball' ||
+        skill.vfxType === 'ice_shard' ||
+        skill.vfxType === 'lightning'
+      ) {
+        spawnVfx('magic_circle', hero.x, hero.y, 560, {
+          radiusUnits: 2.1,
+          colorHex:
+            skill.vfxType === 'fireball'
+              ? '#F97316'
+              : skill.vfxType === 'ice_shard'
+                ? '#38BDF8'
+                : '#F5B82E',
+        });
       }
 
       // Defensive Stance buff (Warrior)
@@ -975,6 +1062,7 @@ export function BattleArenaView({
     [
       appendLog,
       applyDamageToEnemy,
+      basicAttackSkill.id,
       getLockedTarget,
       onPlayAttackSound,
       onPlayHitSound,
@@ -1025,7 +1113,10 @@ export function BattleArenaView({
             setWalkFrame((prev) => (prev === 0 ? 1 : 0));
           }
         }
-        setHeroMoving(moveRes.moved);
+        if (moveRes.moved !== heroMovingRef.current) {
+          heroMovingRef.current = moveRes.moved;
+          setHeroMoving(moveRes.moved);
+        }
 
         // 2. Step projectiles & collision detection
         if (projectilesRef.current.length > 0) {
@@ -1448,7 +1539,7 @@ export function BattleArenaView({
 
       {/* Main Full-Screen Interactive Action Arena */}
       <div
-        className={`relative flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${getZoneBackdropClass(
+        className={`relative isolate flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${getZoneBackdropClass(
           monster.id,
         )} ${bossShake ? 'boss-arena-shake' : ''} border-x-2 border-b-2 border-[#2C3668]`}
       >
@@ -1463,6 +1554,9 @@ export function BattleArenaView({
           }}
         />
 
+        {/* Ground-plane Skill VFX Layer (Magic Circles, Holy Auras, Heavy Impacts) */}
+        <CombatVfxLayer projectiles={[]} effects={vfxEffects} layer="ground" />
+
         {/* Top-Left: Live Compact Player Status Panel */}
         <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-30 flex flex-col gap-1">
           <PlayerStatusPanel
@@ -1471,6 +1565,7 @@ export function BattleArenaView({
             maxHp={maxHeroHp}
             mp={heroMp}
             maxMp={maxHeroMp}
+            classBadge={character.englishName.toUpperCase()}
           />
           {isGuardActive && (
             <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 bg-[#0F2B23]/92 border border-[#2EE59D] font-pixel text-[9px] text-[#A7F3D0] tabular-nums">
@@ -1595,9 +1690,9 @@ export function BattleArenaView({
               const spriteSizeClass = isBossSize
                 ? 'w-24 h-24 sm:w-28 sm:h-28'
                 : en.monsterId === 'wolf'
-                  ? 'w-16 h-14 sm:w-20 sm:h-16'
+                  ? 'w-[70px] h-[56px] sm:w-20 sm:h-16'
                   : en.monsterId === 'skeleton'
-                    ? 'w-14 h-16 sm:w-16 sm:h-20'
+                    ? 'w-14 h-[63px] sm:w-16 sm:h-[72px]'
                     : 'w-14 h-14 sm:w-16 sm:h-16';
               const resolvedAnimState =
                 en.hp <= 0
@@ -1623,11 +1718,11 @@ export function BattleArenaView({
                     onPlayClick();
                   }}
                   aria-label={`เลือกเป้าหมาย ${en.nameThai}`}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer disabled:cursor-default focus:outline-none z-10"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer disabled:cursor-default focus:outline-none"
                   style={{
                     left: `${(en.x / ARENA_WIDTH) * 100}%`,
                     top: `${(en.y / ARENA_HEIGHT) * 100}%`,
-                    zIndex: Math.round(en.y * 10),
+                    zIndex: 4 + Math.min(14, Math.max(0, Math.round((en.y / ARENA_HEIGHT) * 14))),
                   }}
                 >
                   {/* Overhead Mini HP Bar */}
@@ -1689,6 +1784,7 @@ export function BattleArenaView({
                       isTelegraphing={isTelegraphing}
                       isHit={isHit}
                       isDefeated={en.hp <= 0}
+                      isChasing={en.aggroed && en.phase === 'walk'}
                       animState={resolvedAnimState}
                       facing={en.facing}
                       statusEffect={en.statusType}
@@ -1706,49 +1802,65 @@ export function BattleArenaView({
           style={{
             left: `${(heroPos.x / ARENA_WIDTH) * 100}%`,
             top: `${(heroPos.y / ARENA_HEIGHT) * 100}%`,
-            zIndex: Math.round(heroPos.y * 10) + 1,
+            zIndex: 4 + Math.min(14, Math.max(0, Math.round((heroPos.y / ARENA_HEIGHT) * 14))) + 1,
           }}
         >
+          {/* Grounded 2.5D Pixel Contact Shadow (stays planted while hero breathes/attacks/dies) */}
+          <PixelGroundShadow
+            widthPx={38}
+            heightPx={12}
+            opacity={0.54}
+            className="absolute bottom-[1px] left-1/2 -translate-x-1/2"
+          />
           {isGuardActive && (
             <span
               aria-hidden="true"
-              className="absolute -inset-1.5 rounded-full border-2 border-[#2EE59D] bg-[#2EE59D]/12"
+              className="vfx-guard-aura absolute -inset-1.5 rounded-full border-2 border-[#2EE59D] bg-[#2EE59D]/14"
             />
           )}
-          <div className="w-12 h-12 sm:w-16 sm:h-16">
+          <div
+            className={`relative w-12 h-12 sm:w-16 sm:h-16 ${
+              heroHp > 0 && heroAnim === 'idle' && !heroMoving ? 'pixel-sprite-idle' : ''
+            }`}
+          >
             <TopDownPlayerSprite
               classId={character.classId}
               direction={heroPos.direction}
               walkFrame={walkFrame}
+              showShadow={false}
               animState={
                 heroHp <= 0
                   ? 'death'
-                  : heroAnim === 'attack'
-                    ? 'attack'
-                    : heroAnim === 'hit'
-                      ? 'hit'
-                      : heroMoving
-                        ? 'walk'
-                        : 'idle'
+                  : heroAnim === 'hit'
+                    ? 'hit'
+                    : heroAnim === 'skill'
+                      ? 'skill'
+                      : heroAnim === 'attack'
+                        ? 'attack'
+                        : heroMoving
+                          ? 'walk'
+                          : 'idle'
               }
             />
           </div>
         </div>
 
-        {/* Active Projectiles & Skill VFX Layer */}
-        <CombatVfxLayer projectiles={projectiles} effects={vfxEffects} />
+        {/* Active Projectiles & Aerial Skill VFX Layer */}
+        <CombatVfxLayer projectiles={projectiles} effects={vfxEffects} layer="air" />
 
         {/* Phase 4.12C: Balanced Monster VFX & Death Pixel Dissolve Canvas */}
         <MonsterVfxCanvas ref={monsterVfxRef} />
 
         {/* Floating Damage, Critical, Status, Heal & Miss Popups */}
-        <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 z-[28] overflow-hidden">
           {popups.map((p) => (
             <div
               key={p.id}
-              className={`combat-damage-float absolute font-pixel whitespace-nowrap drop-shadow-[0_2px_2px_rgba(0,0,0,0.95)] ${
+              className={`${
+                p.tone === 'crit' ? 'combat-crit-float' : 'combat-damage-float'
+              } absolute font-pixel whitespace-nowrap [text-shadow:1px_1px_0_#000,-1px_-1px_0_#000,1px_-1px_0_#000,-1px_1px_0_#000] ${
                 p.tone === 'crit'
-                  ? 'text-sm sm:text-base text-[#F5B82E] font-bold'
+                  ? 'px-1.5 py-0.5 bg-[#2B1704]/90 border border-[#F5B82E] text-sm sm:text-base text-[#FEF08A] font-bold'
                   : p.tone === 'heal'
                     ? 'text-xs sm:text-sm text-[#2EE59D]'
                     : p.tone === 'mp'
@@ -1777,17 +1889,14 @@ export function BattleArenaView({
           <VirtualControls
             variant="landscape-overlay"
             activeVector={touchVec}
-            onVectorChange={(v) => {
-              touchVecRef.current = v;
-              setTouchVec(v);
-            }}
-            onResetPosition={() => {}}
-            coords={{x: Math.round(heroPos.x), y: Math.round(heroPos.y)}}
+            onVectorChange={handleTouchVecChange}
+            onResetPosition={noop}
+            coords={ARENA_ZERO_COORDS}
             zoneLabel={monster.zoneNameThai}
             isMoving={heroMoving}
             locked={battleStatus !== 'fighting'}
             nearbyNpc={null}
-            onTalkNpc={() => {}}
+            onTalkNpc={noop}
             talkedCount={0}
             totalNpcCount={0}
           />
@@ -1814,10 +1923,10 @@ export function BattleArenaView({
                     }
                   }}
                   onClick={() => handleUseBattlePotion(def.id)}
-                  className={`inline-flex items-center gap-1 px-2 min-h-[38px] border text-[9px] font-pixel tabular-nums ${
+                  className={`inline-flex items-center gap-1 px-2.5 min-h-[42px] border text-[9px] font-pixel tabular-nums transition-transform ${
                     disabled
-                      ? 'bg-[#0B0E1D]/70 border-[#252E56] text-[#6471A8] cursor-not-allowed'
-                      : 'bg-[#121936]/92 border-[#2EE59D] text-[#A7F3D0] cursor-pointer active:scale-95'
+                      ? 'bg-[#0B0E1D]/78 border-[#252E56] text-[#6471A8] cursor-not-allowed'
+                      : 'bg-[#121936]/96 border-[#2EE59D] text-[#A7F3D0] cursor-pointer active:scale-95'
                   }`}
                 >
                   <ItemPixelSprite iconType={def.iconType} className="w-4 h-4 shrink-0" />
@@ -1837,7 +1946,7 @@ export function BattleArenaView({
               onClick={handleCycleTarget}
               disabled={battleStatus !== 'fighting'}
               aria-label="สลับเป้าหมายมอนสเตอร์"
-              className="inline-flex items-center gap-1 px-2.5 min-h-[38px] bg-[#161B36]/92 border-2 border-[#FB7185] text-[#FECACA] font-pixel text-[9px] cursor-pointer active:scale-95"
+              className="inline-flex items-center gap-1 px-2.5 min-h-[42px] bg-[#161B36]/96 border-2 border-[#FB7185] text-[#FECACA] font-pixel text-[9px] cursor-pointer active:scale-95 transition-transform"
             >
               <Crosshair className="w-3.5 h-3.5 shrink-0" />
               <span>TARGET</span>
@@ -1873,8 +1982,8 @@ export function BattleArenaView({
                     aria-label={`ใช้สกิล ${skill.nameEnglish} (${skill.mpCost} MP)`}
                     className={`relative w-[62px] sm:w-[74px] h-[62px] sm:h-[70px] border-2 flex flex-col items-center justify-center p-1 overflow-hidden transition-transform touch-manipulation ${
                       disabled
-                        ? 'bg-[#0D1021]/88 border-[#2A335C] text-[#7D89B8] cursor-not-allowed opacity-85'
-                        : 'bg-[#171F42]/95 border-[#53609E] hover:border-[#F5B82E] text-white cursor-pointer active:scale-95 shadow-lg'
+                        ? 'bg-[#0D1021]/92 border-[#2A335C] text-[#7D89B8] cursor-not-allowed opacity-90'
+                        : 'bg-[#171F42]/96 border-[#53609E] hover:border-[#F5B82E] text-white cursor-pointer active:scale-95 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_10px_rgba(0,0,0,0.45)]'
                     }`}
                     style={
                       !disabled ? {borderColor: skill.accentHex} : undefined
@@ -1883,8 +1992,8 @@ export function BattleArenaView({
                     {onCd && (
                       <div
                         aria-hidden="true"
-                        className="absolute inset-x-0 bottom-0 bg-[#070914]/78 pointer-events-none"
-                        style={{height: `${cdPct}%`}}
+                        className="absolute inset-0 origin-bottom bg-[#070914]/82 pointer-events-none will-change-transform"
+                        style={{transform: `scaleY(${cdPct / 100})`}}
                       />
                     )}
                     <span className="absolute top-0.5 left-1 font-pixel text-[8px] text-[#9AA6D6]">
@@ -1931,8 +2040,8 @@ export function BattleArenaView({
               {basicCdLeft > 0 && (
                 <div
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 bg-[#0D1021]/60 pointer-events-none"
-                  style={{height: `${basicCdPct}%`}}
+                  className="absolute inset-0 origin-bottom bg-[#0D1021]/64 pointer-events-none will-change-transform"
+                  style={{transform: `scaleY(${basicCdPct / 100})`}}
                 />
               )}
               <PixelSkillIcon vfxType={basicAttackSkill.vfxType} className="w-7 h-7 sm:w-8 sm:h-8 relative z-10" />

@@ -89,7 +89,7 @@ export function CharacterStatusModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="character-status-title"
-      className="fixed inset-0 z-50 bg-[#070914]/80 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
+      className="fixed inset-0 z-50 bg-[#070914]/86 flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
     >
       <div className="pixel-modal-enter w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-5xl max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl">
         {/* Pinned Header: Portrait + Name + Class + Level + Close */}

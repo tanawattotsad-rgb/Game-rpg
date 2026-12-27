@@ -29,6 +29,16 @@ import {MonsterPixelSprite} from '../combat/MonsterPixelSprite';
 import {NpcEntity} from './NpcEntity';
 import {WorldTileSprite} from './PixelWorldSprites';
 import {Player} from './Player';
+import {
+  getDepthZIndex,
+  ParallaxFarBackdrop,
+  ParallaxForegroundOverlay,
+  PixelGroundShadow,
+  WorldDecorPropsLayer,
+  WorldElevatedTrees,
+  WorldGroundShadows,
+  WorldRoofAccents,
+} from './WorldDepthLayers';
 
 export interface WorldRewardPopup {
   id: string;
@@ -78,6 +88,7 @@ interface WorldMapProps {
   nearbyNpcId: NpcId | null;
   talkingNpcId: NpcId | null;
   onTalkNpc: (npc: NpcDefinition) => void;
+  onNpcTooFar?: (npc: NpcDefinition) => void;
   nearbyMonsterId?: MonsterId | null;
   onEngageMonster?: (monster: MonsterDefinition) => void;
   rewardPopups?: WorldRewardPopup[];
@@ -133,6 +144,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
     nearbyNpcId,
     talkingNpcId,
     onTalkNpc,
+    onNpcTooFar,
     nearbyMonsterId = null,
     onEngageMonster,
     rewardPopups = [],
@@ -142,9 +154,13 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
 ) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const cameraLayerRef = useRef<HTMLDivElement | null>(null);
+  const parallaxFarRef = useRef<HTMLDivElement | null>(null);
+  const parallaxMidRef = useRef<HTMLDivElement | null>(null);
+  const parallaxFgRef = useRef<HTMLDivElement | null>(null);
   const playerElRef = useRef<HTMLDivElement | null>(null);
   const viewportSizeRef = useRef({width: 360, height: 320});
-  const [waterFrame, setWaterFrame] = useState<0 | 1 | 2>(0);
+  const [ambientTick, setAmbientTick] = useState<number>(0);
+  const waterFrame = (ambientTick % 3) as 0 | 1 | 2;
 
   const mapPixelWidth = WORLD_COLS * TILE_PIXEL_SIZE;
   const mapPixelHeight = WORLD_ROWS * TILE_PIXEL_SIZE;
@@ -157,11 +173,32 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
   const cameraRafRef = useRef<number | null>(null);
   const lastCamTimeRef = useRef<number>(0);
 
-  const applyCameraTransform = useCallback((camX: number, camY: number) => {
-    const el = cameraLayerRef.current;
-    if (!el) return;
-    el.style.transform = `translate3d(${-Math.round(camX * 2) / 2}px, ${-Math.round(camY * 2) / 2}px, 0)`;
-  }, []);
+  const applyCameraTransform = useCallback(
+    (camX: number, camY: number) => {
+      const roundedX = Math.round(camX * 2) / 2;
+      const roundedY = Math.round(camY * 2) / 2;
+      const el = cameraLayerRef.current;
+      if (el) {
+        el.style.transform = `translate3d(${-roundedX}px, ${-roundedY}px, 0)`;
+      }
+      // Normalized clamped parallax stays safely inside layer bleed margins (-inset-x-24 / -inset-12)
+      const maxScrollX = Math.max(0, mapPixelWidth - viewportSizeRef.current.width);
+      const maxScrollY = Math.max(0, mapPixelHeight - viewportSizeRef.current.height);
+      const nx = maxScrollX > 0 ? Math.max(-0.5, Math.min(0.5, roundedX / maxScrollX - 0.5)) : 0;
+      const ny = maxScrollY > 0 ? Math.max(-0.5, Math.min(0.5, roundedY / maxScrollY - 0.5)) : 0;
+
+      if (parallaxFarRef.current) {
+        parallaxFarRef.current.style.transform = `translate3d(${Math.round(-nx * 52)}px, ${Math.round(-ny * 20)}px, 0)`;
+      }
+      if (parallaxMidRef.current) {
+        parallaxMidRef.current.style.transform = `translate3d(${Math.round(-nx * 100)}px, ${Math.round(-ny * 36)}px, 0)`;
+      }
+      if (parallaxFgRef.current) {
+        parallaxFgRef.current.style.transform = `translate3d(${Math.round(-nx * 36)}px, ${Math.round(-ny * 22)}px, 0)`;
+      }
+    },
+    [mapPixelHeight, mapPixelWidth],
+  );
 
   const stepCameraRef = useRef<(now: number) => void>(() => {});
   stepCameraRef.current = (now: number) => {
@@ -206,7 +243,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
       const playerNode = playerElRef.current;
       if (playerNode) {
         playerNode.style.transform = `translate3d(${pos.x * TILE_PIXEL_SIZE}px, ${pos.y * TILE_PIXEL_SIZE}px, 0)`;
-        playerNode.style.zIndex = String(Math.round(pos.y * 10) + 10);
+        playerNode.style.zIndex = String(getDepthZIndex(pos.y + 0.08));
       }
 
       const vw = viewportSizeRef.current.width;
@@ -285,10 +322,10 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
     };
   }, []);
 
-  // Gentle 3-frame flowing river animation
+  // Gentle shared ambient timer for flowing river (3 frames) & world monster idle sheets
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setWaterFrame((prev) => ((prev + 1) % 3) as 0 | 1 | 2);
+      setAmbientTick((prev) => prev + 1);
     }, 480);
     return () => window.clearInterval(timer);
   }, []);
@@ -296,9 +333,12 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
   return (
     <div
       ref={viewportRef}
-      className="relative w-full h-full overflow-hidden bg-[#13291E] select-none"
+      className="relative isolate z-0 w-full h-full overflow-hidden bg-[#102030] select-none"
       aria-label="แผนที่หมู่บ้านเริ่มต้น EduSpace RPG"
     >
+      {/* Layer 0: Far & Mid Parallax Sky, Pixel Mountains & Pine Hills */}
+      <ParallaxFarBackdrop farRef={parallaxFarRef} midRef={parallaxMidRef} />
+
       {/* Camera Layer: Smooth Exponential Follow & Strictly Clamped Inside Map */}
       <div
         ref={cameraLayerRef}
@@ -306,14 +346,16 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         style={{
           width: `${mapPixelWidth}px`,
           height: `${mapPixelHeight}px`,
+          zIndex: 1,
         }}
       >
-        {/* 24x18 High-Detail Pixel Tile Grid with Deterministic Organic Variation */}
+        {/* Layer 1: 24x18 High-Detail Pixel Tile Grid */}
         <div
-          className="grid"
+          className="relative grid"
           style={{
             gridTemplateColumns: `repeat(${WORLD_COLS}, ${TILE_PIXEL_SIZE}px)`,
             gridTemplateRows: `repeat(${WORLD_ROWS}, ${TILE_PIXEL_SIZE}px)`,
+            zIndex: 1,
           }}
         >
           {STARTER_VILLAGE_GRID.map((row, rowIdx) =>
@@ -331,10 +373,22 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
           )}
         </div>
 
-        {/* Crisp Map Landmark Labels */}
+        {/* Layer 1.5: Precomputed Directional 2.5D Pixel Shadows & Zone Light Pools */}
+        <WorldGroundShadows />
+
+        {/* Layer 2: 2.5D Raised Gables, Chimneys, Elevated Tree Crowns & Decorative Props */}
+        <WorldRoofAccents />
+        <WorldElevatedTrees />
+        <WorldDecorPropsLayer />
+
+        {/* Crisp Map Landmark Labels (above canopies/roofs inside isolated map stack) */}
         <div
-          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/82 border border-[#F5B82E]/90"
-          style={{left: `${4.2 * TILE_PIXEL_SIZE}px`, top: `${1.25 * TILE_PIXEL_SIZE}px`}}
+          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F5B82E]/90 shadow-md"
+          style={{
+            left: `${4.2 * TILE_PIXEL_SIZE}px`,
+            top: `${1.25 * TILE_PIXEL_SIZE}px`,
+            zIndex: 520,
+          }}
         >
           <span className="font-pixel text-[8px] text-[#FDE68A] whitespace-nowrap block leading-none">
             ACADEMY
@@ -342,8 +396,12 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         </div>
 
         <div
-          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/82 border border-[#38BDF8]/90"
-          style={{left: `${17.9 * TILE_PIXEL_SIZE}px`, top: `${1.25 * TILE_PIXEL_SIZE}px`}}
+          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#38BDF8]/90 shadow-md"
+          style={{
+            left: `${17.9 * TILE_PIXEL_SIZE}px`,
+            top: `${1.25 * TILE_PIXEL_SIZE}px`,
+            zIndex: 520,
+          }}
         >
           <span className="font-pixel text-[8px] text-[#BAE6FD] whitespace-nowrap block leading-none">
             GUILD &amp; SHOP
@@ -351,8 +409,12 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         </div>
 
         <div
-          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/82 border border-[#F97316]/90"
-          style={{left: `${18.3 * TILE_PIXEL_SIZE}px`, top: `${10.35 * TILE_PIXEL_SIZE}px`}}
+          className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F97316]/90 shadow-md"
+          style={{
+            left: `${18.3 * TILE_PIXEL_SIZE}px`,
+            top: `${10.35 * TILE_PIXEL_SIZE}px`,
+            zIndex: 520,
+          }}
         >
           <span className="font-pixel text-[8px] text-[#FDBA74] whitespace-nowrap block leading-none">
             FORGE
@@ -368,7 +430,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
             style={{
               left: `${(stepDust.x + 0.5) * TILE_PIXEL_SIZE}px`,
               top: `${(stepDust.y + 0.85) * TILE_PIXEL_SIZE}px`,
-              zIndex: Math.round(stepDust.y * 10) + 5,
+              zIndex: getDepthZIndex(stepDust.y - 0.1),
             }}
           />
         )}
@@ -388,11 +450,12 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
                   : undefined
               }
               onTalkClick={onTalkNpc}
+              onTooFarClick={onNpcTooFar}
             />
           );
         })}
 
-        {/* Designated Area Monster Spawns */}
+        {/* Designated Area Monster Spawns (Y-sorted + crisp 2.5D contact shadow) */}
         {MONSTERS.map((monster) => {
           const isNear = nearbyMonsterId === monster.id;
           return (
@@ -401,14 +464,22 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
               type="button"
               onClick={() => onEngageMonster?.(monster)}
               aria-label={`ต่อสู้กับ ${monster.nameThai} (${monster.nameEnglish})`}
-              className="absolute z-10 flex flex-col items-center cursor-pointer group"
+              className="absolute flex flex-col items-center cursor-pointer group"
               style={{
                 left: `${monster.spawnX * TILE_PIXEL_SIZE}px`,
                 top: `${monster.spawnY * TILE_PIXEL_SIZE}px`,
                 width: `${TILE_PIXEL_SIZE}px`,
                 height: `${TILE_PIXEL_SIZE}px`,
+                zIndex: getDepthZIndex(monster.spawnY),
               }}
             >
+              {/* Grounded Pixel Contact Shadow */}
+              <PixelGroundShadow
+                widthPx={34}
+                heightPx={10}
+                opacity={0.5}
+                className="absolute bottom-[1px] left-1/2 -translate-x-1/2"
+              />
               <div
                 className={`-mt-4 px-1 py-[1px] bg-[#0D1021]/85 border text-[7.5px] font-pixel whitespace-nowrap pointer-events-none ${
                   isNear ? 'border-[#F5B82E] text-[#FDE68A]' : 'border-[#FB7185] text-[#FECACA]'
@@ -417,11 +488,20 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
                 {monster.nameEnglish}
               </div>
               <div
-                className={`w-10 h-10 pixel-sprite-idle transition-transform ${
-                  isNear ? 'scale-110' : 'group-hover:scale-105'
-                }`}
+                className={`relative transition-transform ${
+                  monster.id === 'wolf'
+                    ? 'w-[45px] h-9'
+                    : monster.id === 'skeleton'
+                      ? 'w-9 h-[40px]'
+                      : 'w-10 h-10'
+                } ${isNear ? 'scale-110' : 'group-hover:scale-105'}`}
               >
-                <MonsterPixelSprite monsterId={monster.id} className="w-full h-full" />
+                <MonsterPixelSprite
+                  monsterId={monster.id}
+                  className="w-full h-full"
+                  animState="idle"
+                  frameElapsedMs={ambientTick * 480}
+                />
               </div>
             </button>
           );
@@ -444,7 +524,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
           <div
             key={popup.id}
             role="status"
-            className={`world-reward-float absolute pointer-events-none font-pixel text-[10px] sm:text-xs font-bold whitespace-nowrap px-1.5 py-0.5 bg-[#0D1021]/85 border z-40 shadow-md ${
+            className={`world-reward-float absolute pointer-events-none font-pixel text-[10px] sm:text-xs font-bold whitespace-nowrap px-1.5 py-0.5 bg-[#0D1021]/85 border shadow-md ${
               popup.tone === 'level'
                 ? 'border-[#F5B82E] text-[#FEF08A]'
                 : popup.tone === 'gold'
@@ -456,6 +536,7 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
             style={{
               left: `${(popup.x + 0.5) * TILE_PIXEL_SIZE}px`,
               top: `${(popup.y - 0.35) * TILE_PIXEL_SIZE}px`,
+              zIndex: 540,
             }}
           >
             {popup.text}
@@ -463,8 +544,14 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         ))}
       </div>
 
-      {/* Subtle Ambient Daylight Motes & Soft Edge Vignette (Pure CSS Compositor, Zero Re-renders) */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      {/* Layer 3: Foreground Parallax Foliage Rim, Sunlight Shafts & Ambient Motes */}
+      <ParallaxForegroundOverlay fgRef={parallaxFgRef} />
+
+      <div
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        style={{zIndex: 565}}
+        aria-hidden="true"
+      >
         {AMBIENT_MOTES.map((mote, i) => (
           <span
             key={i}
@@ -478,12 +565,6 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
             }}
           />
         ))}
-        <div
-          className="absolute inset-0"
-          style={{
-            boxShadow: 'inset 0 0 42px rgba(8, 13, 24, 0.38)',
-          }}
-        />
       </div>
     </div>
   );

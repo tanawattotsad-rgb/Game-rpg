@@ -24,6 +24,7 @@ import {
   computeEffectiveCharacterStats,
 } from '../../utils/characterProgression';
 import {
+  completeLessonAndSave,
   computeCombinedCharacterXp,
   loadCombatSaveState,
   loadInventorySaveState,
@@ -72,9 +73,21 @@ export function LearningHubView({
   );
   const [questSave, setQuestSave] = useState(() => loadQuestSaveState(character));
   const [combatSave, setCombatSave] = useState(() => loadCombatSaveState(character));
+  const [worldSave, setWorldSave] = useState(() =>
+    loadWorldSaveState(character, INITIAL_WORLD_POSITION, canOccupyPosition),
+  );
   const [subView, setSubView] = useState<LearningSubView>('hub');
   const [activeSubjectId, setActiveSubjectId] = useState<SubjectId | null>(null);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [lastCompletedLessonNotice, setLastCompletedLessonNotice] = useState<{
+    lessonId: string;
+    xpEarned: number;
+    alreadyCompleted: boolean;
+    leveledUp: boolean;
+    prevLevel: number;
+    nextLevel: number;
+    nextRankTitle: string;
+  } | null>(null);
   const [levelUpBannerData, setLevelUpBannerData] = useState<LevelUpEventData | null>(
     null,
   );
@@ -84,16 +97,15 @@ export function LearningHubView({
     setQuizSave(loadQuizSaveState(character));
     setQuestSave(loadQuestSaveState(character));
     setCombatSave(loadCombatSaveState(character));
+    setWorldSave(
+      loadWorldSaveState(character, INITIAL_WORLD_POSITION, canOccupyPosition),
+    );
     setSubView('hub');
     setActiveSubjectId(null);
     setActiveLessonId(null);
+    setLastCompletedLessonNotice(null);
+    setLevelUpBannerData(null);
   }, [character]);
-
-  const worldSave = loadWorldSaveState(
-    character,
-    INITIAL_WORLD_POSITION,
-    canOccupyPosition,
-  );
 
   const academyEarnedXp =
     learningProgress.earnedLearningXp + quizSave.totalQuizXpEarned;
@@ -172,27 +184,93 @@ export function LearningHubView({
 
     setActiveSubjectId(subject.id);
     setActiveLessonId(lesson.id);
+    setLastCompletedLessonNotice(null);
     setSubView('lesson-content');
     scrollTopSmooth();
   };
 
-  const handleCompleteLesson = (lesson: LessonBlueprint) => {
-    onPlayClick();
-    const nextCompleted = learningProgress.completedLessonIds.includes(lesson.id)
-      ? learningProgress.completedLessonIds
-      : [...learningProgress.completedLessonIds, lesson.id];
+  const applyAcademyLevelUp = (
+    prevLevel: number,
+    updatedTotalXp: number,
+  ) => {
+    const nextProg = computeCharacterProgression(character.classId, updatedTotalXp);
+    if (nextProg.level <= prevLevel) {
+      return {leveledUp: false, nextProg};
+    }
 
-    const nextInProgress = learningProgress.inProgressLessonIds.filter(
-      (id) => id !== lesson.id,
+    const invSave = loadInventorySaveState(character, updatedTotalXp);
+    const nextEff = computeEffectiveCharacterStats(
+      character.classId,
+      updatedTotalXp,
+      invSave.equipped,
+      invSave.items,
     );
-
-    const updated = saveLearningProgress({
-      ...learningProgress,
-      lastSelectedSubjectId: lesson.subjectId,
-      completedLessonIds: nextCompleted,
-      inProgressLessonIds: nextInProgress,
+    const savedWorld = saveWorldSaveState({
+      ...worldSave,
+      level: nextEff.base.level,
+      maxHp: nextEff.totals.maxHp,
+      maxMp: nextEff.totals.maxMp,
+      hp: nextEff.totals.maxHp,
+      mp: nextEff.totals.maxMp,
+      saveMode: 'auto',
     });
-    setLearningProgress(updated);
+    setWorldSave(savedWorld);
+    onPlaySuccess?.();
+    setLevelUpBannerData({
+      classId: character.classId,
+      previousLevel: prevLevel,
+      newLevel: nextProg.level,
+      rankTitle: nextProg.rankTitle,
+      isMaxLevel: nextProg.isMaxTier,
+      xpIntoLevel: nextProg.xpIntoLevel,
+      xpNeededForLevel: nextProg.xpNeededForLevel,
+      xpRemainingToNext: nextProg.xpRemainingToNext,
+      totalXp: nextProg.totalXp,
+      source: 'academy',
+    });
+    return {leveledUp: true, nextProg};
+  };
+
+  const handleCompleteLesson = (lesson: LessonBlueprint) => {
+    const prevLevel = progression.level;
+    const result = completeLessonAndSave(character, learningProgress, lesson.id);
+    setLearningProgress(result.nextProgress);
+
+    const updatedTotalXp = computeCombinedCharacterXp({
+      worldXp: worldSave.xp,
+      learningXp: result.nextProgress.earnedLearningXp,
+      quizXp: quizSave.totalQuizXpEarned,
+      questXp: questSave.totalQuestXpEarned,
+      combatXp: combatSave.totalCombatXpEarned,
+    });
+
+    if (result.completedNow) {
+      const {leveledUp, nextProg} = applyAcademyLevelUp(prevLevel, updatedTotalXp);
+      if (!leveledUp) {
+        onPlaySuccess?.();
+      }
+      setLastCompletedLessonNotice({
+        lessonId: lesson.id,
+        xpEarned: result.xpEarned,
+        alreadyCompleted: false,
+        leveledUp,
+        prevLevel,
+        nextLevel: nextProg.level,
+        nextRankTitle: nextProg.rankTitle,
+      });
+    } else {
+      onPlayClick();
+      const nextProg = computeCharacterProgression(character.classId, updatedTotalXp);
+      setLastCompletedLessonNotice({
+        lessonId: lesson.id,
+        xpEarned: 0,
+        alreadyCompleted: result.alreadyCompleted,
+        leveledUp: false,
+        prevLevel,
+        nextLevel: nextProg.level,
+        nextRankTitle: nextProg.rankTitle,
+      });
+    }
   };
 
   const handleStartQuiz = () => {
@@ -227,38 +305,9 @@ export function LearningHubView({
       questXp: questSave.totalQuestXpEarned,
       combatXp: combatSave.totalCombatXpEarned,
     });
-    const nextProg = computeCharacterProgression(character.classId, updatedTotalXp);
 
-    if (result.xpEarnedThisAttempt > 0 && nextProg.level > prevLevel) {
-      const invSave = loadInventorySaveState(character, updatedTotalXp);
-      const nextEff = computeEffectiveCharacterStats(
-        character.classId,
-        updatedTotalXp,
-        invSave.equipped,
-        invSave.items,
-      );
-      saveWorldSaveState({
-        ...worldSave,
-        level: nextEff.base.level,
-        maxHp: nextEff.totals.maxHp,
-        maxMp: nextEff.totals.maxMp,
-        hp: nextEff.totals.maxHp,
-        mp: nextEff.totals.maxMp,
-        saveMode: 'auto',
-      });
-      onPlaySuccess?.();
-      setLevelUpBannerData({
-        classId: character.classId,
-        previousLevel: prevLevel,
-        newLevel: nextProg.level,
-        rankTitle: nextProg.rankTitle,
-        isMaxLevel: nextProg.isMaxTier,
-        xpIntoLevel: nextProg.xpIntoLevel,
-        xpNeededForLevel: nextProg.xpNeededForLevel,
-        xpRemainingToNext: nextProg.xpRemainingToNext,
-        totalXp: nextProg.totalXp,
-        source: 'academy',
-      });
+    if (result.xpEarnedThisAttempt > 0) {
+      applyAcademyLevelUp(prevLevel, updatedTotalXp);
     }
 
     return {
@@ -296,11 +345,15 @@ export function LearningHubView({
               classInfo={classInfo}
               level={progression.level}
               rankTitle={progression.rankTitle}
+              progressPercent={progression.progressPercent}
+              xpIntoLevel={progression.xpIntoLevel}
+              xpNeededForLevel={progression.xpNeededForLevel}
+              isMaxTier={progression.isMaxTier}
               subjectCount={LEARNING_SUBJECTS.length}
               completedLessons={completedLessons}
               totalLessons={totalLessons}
               overallPercent={overallPercent}
-              earnedLearningXp={academyEarnedXp + questSave.totalQuestXpEarned}
+              earnedLearningXp={academyEarnedXp}
               onBackToWorld={onBackToWorld}
               onOpenQuestBoard={onOpenQuestBoard}
             />
@@ -430,6 +483,11 @@ export function LearningHubView({
             subject={activeSubject}
             lesson={activeLesson}
             completedLessonIds={learningProgress.completedLessonIds}
+            lastCompletionOutcome={
+              lastCompletedLessonNotice?.lessonId === activeLesson.id
+                ? lastCompletedLessonNotice
+                : null
+            }
             onCompleteLesson={handleCompleteLesson}
             onSelectLesson={handleSelectLesson}
             onBackToList={handleBackToList}

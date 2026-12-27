@@ -2,8 +2,8 @@
 
 @layer base {
   :root {
-    --font-pixel: "Silkscreen", monospace;
-    --font-thai: "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
+    --font-pixel: "Silkscreen", "IBM Plex Sans Thai", monospace;
+    --font-thai: "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -13,6 +13,8 @@
   html,
   body {
     font-family: var(--font-thai);
+    line-height: 1.5;
+    overflow-wrap: break-word;
     scroll-behavior: smooth;
     background-color: #0d1021;
     color: #f4f6ff;
@@ -218,15 +220,16 @@
 @keyframes pixelSpriteIdle {
   0%,
   100% {
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scaleY(1);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translate3d(0, -1.5px, 0) scaleY(1.03);
   }
 }
 
 .pixel-sprite-idle {
-  animation: pixelSpriteIdle 1.6s steps(2, end) infinite;
+  animation: pixelSpriteIdle 1.8s ease-in-out infinite;
+  transform-origin: center 94%;
 }
 
 @keyframes combatLungeRight {
@@ -388,16 +391,62 @@
 
 @keyframes playerHitFlash {
   0% {
-    filter: brightness(2.2) contrast(1.1);
-    transform: translate3d(-4px, 0, 0);
+    opacity: 0.72;
+    transform: translate3d(calc(var(--hit-dir, -1) * 5px), -1px, 0);
   }
-  50% {
-    filter: brightness(1.5);
-    transform: translate3d(4px, 0, 0);
+  40% {
+    opacity: 1;
+    transform: translate3d(calc(var(--hit-dir, -1) * -3px), 1px, 0);
+  }
+  75% {
+    opacity: 0.85;
+    transform: translate3d(calc(var(--hit-dir, -1) * 2px), 0, 0);
   }
   100% {
-    filter: none;
+    opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes playerAttackStep {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  32% {
+    transform: translate3d(calc(var(--facing-dir, 1) * 5px), -2px, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes playerSkillCast {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  28% {
+    transform: translate3d(calc(var(--facing-dir, 1) * 3px), -4px, 0) scale(1.07);
+  }
+  68% {
+    transform: translate3d(calc(var(--facing-dir, 1) * 2px), -2px, 0) scale(1.03);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes skillAuraBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
   }
 }
 
@@ -481,8 +530,24 @@
   animation: ambientMoteDrift 7.5s ease-in-out infinite;
 }
 
+.player-anim-attack {
+  animation: playerAttackStep 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center 92%;
+}
+
+.player-anim-skill {
+  animation: playerSkillCast 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center 92%;
+}
+
+.skill-aura-burst {
+  animation: skillAuraBurst 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: center center;
+}
+
 .player-anim-hit {
-  animation: playerHitFlash 240ms ease-out;
+  animation: playerHitFlash 220ms ease-out;
+  transform-origin: center 92%;
 }
 
 .player-anim-death {
@@ -506,22 +571,53 @@
   animation: slashArcSweep 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Clean HUD subtle glass-slate bar (reduces heavy stacked borders) */
-.hud-bar-surface {
-  background: rgba(13, 16, 33, 0.9);
-  border: 2px solid #2c3668;
-  box-shadow: 0 3px 0 0 rgba(5, 7, 17, 0.85);
-  backdrop-filter: blur(4px);
+@keyframes chimneySmokePuff {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 2px, 0) scale(0.6);
+  }
+  25% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-10%, -22px, 0) scale(1.7);
+  }
 }
 
-/* Compact Floating Player Status Panel (Fantasy Pixel Art, thin crisp border) */
+@keyframes lanternWarmFlicker {
+  0%,
+  100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.world-smoke-puff {
+  animation: chimneySmokePuff 3.2s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.world-lantern-glow {
+  animation: lanternWarmFlicker 1.9s ease-in-out infinite;
+}
+
+/* Clean HUD crisp Royal Navy surface (zero backdrop-blur for smooth Android GPU performance) */
+.hud-bar-surface {
+  background: rgba(13, 16, 33, 0.96);
+  border: 2px solid #2c3668;
+  box-shadow: 0 3px 0 0 rgba(5, 7, 17, 0.88);
+}
+
+/* Compact Floating Player Status Panel (Fantasy Pixel Art, crisp high-contrast border) */
 .status-panel-surface {
-  background: rgba(11, 14, 29, 0.9);
+  background: rgba(11, 14, 29, 0.94);
   border: 2px solid #4b5896;
   box-shadow:
     inset 0 0 0 1px #1d2447,
-    0 3px 0 0 rgba(5, 7, 17, 0.88);
-  backdrop-filter: blur(3px);
+    0 3px 0 0 rgba(5, 7, 17, 0.9);
 }
 
 @keyframes statusBarHealFlash {
@@ -691,8 +787,209 @@
   animation: vfxSlashArc 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes vfxMagicCircleSpin {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.55) rotate(0deg);
+  }
+  20% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.12) rotate(130deg);
+  }
+}
+
+@keyframes vfxCritBurst {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.38) rotate(-18deg);
+  }
+  24% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(1.14) rotate(6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.36) rotate(16deg);
+  }
+}
+
+@keyframes vfxImpactFlash {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.35);
+  }
+}
+
+@keyframes vfxHolyAura {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.45);
+  }
+  25% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.18);
+  }
+}
+
+@keyframes vfxArrowImpact {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(0.5) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.22) rotate(18deg);
+  }
+}
+
+@keyframes vfxGuardAuraPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes critDamageFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 4px, 0) scale(0.7);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(-50%, -14px, 0) scale(1.28);
+  }
+  40% {
+    transform: translate3d(-50%, -18px, 0) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -44px, 0) scale(0.98);
+  }
+}
+
+.vfx-magic-circle {
+  animation: vfxMagicCircleSpin 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vfx-crit-burst {
+  animation: vfxCritBurst 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vfx-impact-flash {
+  animation: vfxImpactFlash 150ms ease-out forwards;
+}
+
+.vfx-holy-aura {
+  animation: vfxHolyAura 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vfx-arrow-impact {
+  animation: vfxArrowImpact 210ms ease-out forwards;
+}
+
+.vfx-guard-aura {
+  animation: vfxGuardAuraPulse 1.4s ease-in-out infinite;
+}
+
+.combat-crit-float {
+  animation: critDamageFloat 860ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes monsterIdleBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(0, -1px, 0) scaleY(1.025);
+  }
+}
+
+@keyframes monsterChaseBounce {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(calc(var(--facing-dir, -1) * 1.5px), -4px, 0)
+      rotate(calc(var(--facing-dir, -1) * 3deg));
+  }
+}
+
+@keyframes monsterTelegraphBrace {
+  0%,
+  100% {
+    transform: translate3d(calc(var(--facing-dir, -1) * -2px), 1px, 0) scaleY(0.95);
+  }
+  50% {
+    transform: translate3d(calc(var(--facing-dir, -1) * -3px), 2px, 0) scaleY(0.92);
+  }
+}
+
+@keyframes monsterAttackLunge {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  30% {
+    transform: translate3d(calc(var(--facing-dir, -1) * 9px), -3px, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes monsterHitRecoil {
+  0% {
+    opacity: 0.82;
+    transform: translate3d(calc(var(--facing-dir, -1) * -6px), -2px, 0);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(calc(var(--facing-dir, -1) * 3px), 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.monster-anim-idle {
+  animation: monsterIdleBreath 1.7s ease-in-out infinite;
+}
+
 .monster-anim-walk {
   animation: monsterWalkHop 340ms steps(2, end) infinite;
+}
+
+.monster-anim-chase {
+  animation: monsterChaseBounce 270ms ease-in-out infinite;
+}
+
+.monster-anim-telegraph {
+  animation: monsterTelegraphBrace 240ms ease-in-out infinite;
+}
+
+.monster-anim-attack {
+  animation: monsterAttackLunge 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.monster-anim-hit {
+  animation: monsterHitRecoil 190ms ease-out;
 }
 
 .monster-anim-death {

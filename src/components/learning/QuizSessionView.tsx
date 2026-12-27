@@ -48,6 +48,12 @@ interface ComputedResultSummary {
   prevLevel: number;
   nextLevel: number;
   nextRankTitle: string;
+  isMaxLevel: boolean;
+  progressPercent: number;
+  xpIntoLevel: number;
+  xpNeededForLevel: number;
+  xpRemainingToNext: number;
+  totalXp: number;
 }
 
 const CHOICE_LABELS = ['A', 'B', 'C', 'D'] as const;
@@ -158,6 +164,12 @@ export function QuizSessionView({
       prevLevel: prevProg.level,
       nextLevel: nextProg.level,
       nextRankTitle: nextProg.rankTitle,
+      isMaxLevel: nextProg.isMaxTier,
+      progressPercent: nextProg.progressPercent,
+      xpIntoLevel: nextProg.xpIntoLevel,
+      xpNeededForLevel: nextProg.xpNeededForLevel,
+      xpRemainingToNext: nextProg.xpRemainingToNext,
+      totalXp: nextProg.totalXp,
     });
     setPhase('result');
   };
@@ -312,10 +324,39 @@ export function QuizSessionView({
               </p>
             )}
 
+            <div className="p-2.5 bg-[#0D1021] border border-[#2C3668] space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-pixel">
+                <span className="text-[#F5B82E] inline-flex items-center gap-1.5">
+                  <span>LV.{resultSummary.nextLevel}</span>
+                  {resultSummary.isMaxLevel && (
+                    <span className="px-1 py-[1px] text-[9px] bg-[#2B200B] border border-[#F5B82E] text-[#FDE68A] leading-none">
+                      MAX
+                    </span>
+                  )}
+                </span>
+                <span className="text-[#FDE68A] tabular-nums">
+                  {resultSummary.isMaxLevel
+                    ? `MAX · ${resultSummary.totalXp.toLocaleString()} XP`
+                    : `${resultSummary.progressPercent}% (${resultSummary.xpIntoLevel}/${resultSummary.xpNeededForLevel})`}
+                </span>
+              </div>
+              <div className="pixel-bar-track h-2.5 p-[1px]">
+                <div
+                  className="h-full bg-[#F5B82E] transition-[width] duration-300 ease-out"
+                  style={{width: `${resultSummary.progressPercent}%`}}
+                />
+              </div>
+              <p className="text-[11px] text-[#9AA6D6]">
+                {resultSummary.isMaxLevel
+                  ? 'บรรลุระดับสูงสุด LV.50 MAX แล้ว'
+                  : `ต้องการอีก ${resultSummary.xpRemainingToNext.toLocaleString()} EXP เพื่อขึ้น LV.${resultSummary.nextLevel + 1}`}
+              </p>
+            </div>
+
             {leveledUp && (
               <div className="mt-2 px-3 py-2 bg-[#0F2B23] border border-[#2EE59D] text-xs sm:text-sm font-bold text-[#A7F3D0]">
-                LEVEL UP! เลื่อนระดับจาก LV.{resultSummary.prevLevel} เป็น LV.{resultSummary.nextLevel} (
-                {resultSummary.nextRankTitle}) แล้ว
+                LEVEL UP! เลื่อนระดับจาก LV.{resultSummary.prevLevel} เป็น LV.{resultSummary.nextLevel}
+                {resultSummary.isMaxLevel ? ' MAX' : ''} ({resultSummary.nextRankTitle}) · ฟื้นฟู HP/MP เต็ม 100% แล้ว
               </div>
             )}
           </div>

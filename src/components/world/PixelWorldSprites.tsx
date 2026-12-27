@@ -1,6 +1,7 @@
+import type {CSSProperties} from 'react';
 import type {CharacterClassId, Direction, NpcId, TileType} from '../../types/rpg';
 
-export type CharacterAnimState = 'idle' | 'walk' | 'attack' | 'hit' | 'death';
+export type CharacterAnimState = 'idle' | 'walk' | 'attack' | 'skill' | 'hit' | 'death';
 
 interface TileSpriteProps {
   type: TileType;
@@ -324,6 +325,7 @@ interface TopDownPlayerSpriteProps {
   direction: Direction;
   walkFrame: 0 | 1;
   animState?: CharacterAnimState;
+  showShadow?: boolean;
 }
 
 /**
@@ -336,23 +338,40 @@ export function TopDownPlayerSprite({
   direction,
   walkFrame,
   animState = 'idle',
+  showShadow = true,
 }: TopDownPlayerSpriteProps) {
   const isLeft = direction === 'left';
   const facingUp = direction === 'up';
   const isSide = direction === 'left' || direction === 'right';
   const isAttacking = animState === 'attack';
+  const isSkill = animState === 'skill';
+  const isAction = isAttacking || isSkill;
   const isHit = animState === 'hit';
   const isDead = animState === 'death';
 
   const leftFootY = animState === 'walk' ? (walkFrame === 0 ? 19 : 18) : 19;
   const rightFootY = animState === 'walk' ? (walkFrame === 0 ? 18 : 19) : 19;
-  const weaponBob = isAttacking ? -2 : animState === 'walk' && walkFrame === 1 ? -1 : 0;
+  const weaponBob = isSkill ? -3 : isAttacking ? -2 : animState === 'walk' && walkFrame === 1 ? -1 : 0;
+  const stateClass = isDead
+    ? 'player-anim-death'
+    : isHit
+      ? 'player-anim-hit'
+      : isSkill
+        ? 'player-anim-skill'
+        : isAttacking
+          ? 'player-anim-attack'
+          : '';
+  const motionVars = {
+    '--facing-dir': isLeft ? -1 : 1,
+    '--hit-dir': isLeft ? 1 : -1,
+  } as CSSProperties;
 
   return (
     <div
-      className={`relative w-full h-full ${
-        isHit ? 'player-anim-hit' : isDead ? 'player-anim-death' : ''
-      }`}
+      className={`relative w-full h-full ${stateClass}`}
+      style={motionVars}
+      data-class-id={classId}
+      data-anim-state={animState}
     >
       <svg
         viewBox="0 0 24 24"
@@ -363,9 +382,13 @@ export function TopDownPlayerSprite({
         shapeRendering="crispEdges"
         aria-hidden="true"
       >
-        {/* Crisp contact drop shadow */}
-        <rect x="6" y="20" width="12" height="3" fill="rgba(6, 9, 20, 0.5)" />
-        <rect x="8" y="21" width="8" height="1" fill="rgba(6, 9, 20, 0.35)" />
+        {/* Crisp contact drop shadow (disabled inside world map where separate grounded shadow is used) */}
+        {showShadow && (
+          <>
+            <rect x="6" y="20" width="12" height="3" fill="rgba(6, 9, 20, 0.5)" />
+            <rect x="8" y="21" width="8" height="1" fill="rgba(6, 9, 20, 0.35)" />
+          </>
+        )}
 
         {classId === 'warrior' && (
           <>
@@ -424,8 +447,16 @@ export function TopDownPlayerSprite({
               </>
             )}
 
-            {/* Broadsword (swings forward on Attack) */}
-            <g transform={isAttacking ? 'translate(3, -1) rotate(32 19 14)' : `translate(0, ${weaponBob})`}>
+            {/* Broadsword (swings forward on Attack, raised crest cleave on Skill) */}
+            <g
+              transform={
+                isSkill
+                  ? 'translate(2, -3) rotate(-28 19 14)'
+                  : isAttacking
+                    ? 'translate(3, -1) rotate(32 19 14)'
+                    : `translate(0, ${weaponBob})`
+              }
+            >
               <rect x="18" y="4" width="3" height="10" fill="#0F172A" />
               <rect x="19" y="5" width="1" height="8" fill="#F1F5F9" />
               <rect x="20" y="6" width="1" height="7" fill="#94A3B8" />
@@ -473,8 +504,16 @@ export function TopDownPlayerSprite({
             <rect x="11" y="11" width="2" height="7" fill="#312E81" />
             <rect x="6" y="17" width="12" height="1" fill="#F5B82E" />
 
-            {/* Arcane Rune Staff */}
-            <g transform={isAttacking ? 'translate(3, -2) rotate(24 19 14)' : `translate(0, ${weaponBob})`}>
+            {/* Arcane Rune Staff (thrust on Attack, lifted high on Skill) */}
+            <g
+              transform={
+                isSkill
+                  ? 'translate(1, -4) rotate(-14 19 14)'
+                  : isAttacking
+                    ? 'translate(3, -2) rotate(24 19 14)'
+                    : `translate(0, ${weaponBob})`
+              }
+            >
               <rect x="18" y="3" width="4" height="5" fill="#0F172A" />
               <rect x="19" y="4" width="2" height="3" fill="#38BDF8" />
               <rect x="19" y="4" width="1" height="1" fill="#E0F2FE" />
@@ -524,8 +563,16 @@ export function TopDownPlayerSprite({
             <rect x="9" y="11" width="6" height="4" fill="#B45309" />
             <rect x="7" y="15" width="10" height="1" fill="#F5B82E" />
 
-            {/* Astral Recurve Bow */}
-            <g transform={isAttacking ? 'translate(2, -1) scale(1.06)' : `translate(0, ${weaponBob})`}>
+            {/* Astral Recurve Bow (draws taut on Skill) */}
+            <g
+              transform={
+                isSkill
+                  ? 'translate(3, -1) scale(1.08)'
+                  : isAttacking
+                    ? 'translate(2, -1) scale(1.05)'
+                    : `translate(0, ${weaponBob})`
+              }
+            >
               <rect x="18" y="5" width="2" height="3" fill="#38BDF8" />
               <rect x="19" y="8" width="2" height="7" fill="#F5B82E" />
               <rect x="18" y="15" width="2" height="3" fill="#38BDF8" />
@@ -572,8 +619,16 @@ export function TopDownPlayerSprite({
             <rect x="6" y="10" width="12" height="1" fill="#F5B82E" />
             <rect x="6" y="17" width="12" height="1" fill="#E0F2FE" />
 
-            {/* Sun-Crystal Healing Staff */}
-            <g transform={isAttacking ? 'translate(2, -2) rotate(18 19 14)' : `translate(0, ${weaponBob})`}>
+            {/* Sun-Crystal Healing Staff (raises overhead on Skill) */}
+            <g
+              transform={
+                isSkill
+                  ? 'translate(1, -4) rotate(-12 19 14)'
+                  : isAttacking
+                    ? 'translate(2, -2) rotate(18 19 14)'
+                    : `translate(0, ${weaponBob})`
+              }
+            >
               <rect x="18" y="3" width="4" height="5" fill="#0F172A" />
               <rect x="19" y="4" width="2" height="3" fill="#F5B82E" />
               <rect x="19" y="4" width="1" height="1" fill="#FEF9C3" />
@@ -590,22 +645,30 @@ export function TopDownPlayerSprite({
       </svg>
 
       {/* Attack Slash / Magic Burst Pixel Overlay */}
-      {isAttacking && (
+      {isAction && (
         <svg
           viewBox="0 0 24 24"
-          className="slash-arc-sweep absolute inset-0 w-full h-full pointer-events-none"
+          className={`${isSkill ? 'skill-aura-burst' : 'slash-arc-sweep'} absolute inset-0 w-full h-full pointer-events-none`}
           style={{transform: isLeft ? 'scaleX(-1)' : undefined}}
           shapeRendering="crispEdges"
           aria-hidden="true"
         >
-          {classId === 'warrior' && (
+          {classId === 'warrior' && !isSkill && (
             <>
               <rect x="17" y="4" width="4" height="2" fill="#FEF08A" />
               <rect x="20" y="6" width="3" height="6" fill="#FFFFFF" />
               <rect x="19" y="12" width="3" height="4" fill="#F5B82E" />
             </>
           )}
-          {classId === 'mage' && (
+          {classId === 'warrior' && isSkill && (
+            <>
+              <rect x="15" y="1" width="6" height="2" fill="#FEF08A" />
+              <rect x="18" y="3" width="4" height="5" fill="#F5B82E" />
+              <rect x="20" y="5" width="3" height="9" fill="#FFFFFF" />
+              <rect x="16" y="13" width="6" height="3" fill="#F5B82E" />
+            </>
+          )}
+          {classId === 'mage' && !isSkill && (
             <>
               <rect x="18" y="3" width="4" height="4" fill="#38BDF8" />
               <rect x="19" y="4" width="2" height="2" fill="#FFFFFF" />
@@ -613,19 +676,57 @@ export function TopDownPlayerSprite({
               <rect x="21" y="9" width="2" height="2" fill="#7DD3FC" />
             </>
           )}
-          {classId === 'archer' && (
+          {classId === 'mage' && isSkill && (
+            <>
+              <rect x="16" y="0" width="6" height="2" fill="#38BDF8" />
+              <rect x="18" y="2" width="4" height="4" fill="#FFFFFF" />
+              <rect x="14" y="3" width="2" height="2" fill="#BAE6FD" />
+              <rect x="22" y="4" width="2" height="2" fill="#F5B82E" />
+              <rect x="16" y="6" width="2" height="2" fill="#7DD3FC" />
+            </>
+          )}
+          {classId === 'archer' && !isSkill && (
             <>
               <rect x="15" y="10" width="8" height="2" fill="#BAE6FD" />
               <rect x="21" y="9" width="2" height="4" fill="#FFFFFF" />
             </>
           )}
-          {classId === 'healer' && (
+          {classId === 'archer' && isSkill && (
+            <>
+              <rect x="14" y="9" width="9" height="4" fill="#38BDF8" />
+              <rect x="16" y="10" width="7" height="2" fill="#FFFFFF" />
+              <rect x="20" y="6" width="2" height="2" fill="#FEF08A" />
+              <rect x="20" y="14" width="2" height="2" fill="#FEF08A" />
+            </>
+          )}
+          {classId === 'healer' && !isSkill && (
             <>
               <rect x="18" y="2" width="2" height="6" fill="#FEF08A" />
               <rect x="16" y="4" width="6" height="2" fill="#F5B82E" />
               <rect x="18" y="4" width="2" height="2" fill="#FFFFFF" />
             </>
           )}
+          {classId === 'healer' && isSkill && (
+            <>
+              <rect x="17" y="0" width="4" height="9" fill="#FEF08A" />
+              <rect x="14" y="3" width="10" height="3" fill="#F5B82E" />
+              <rect x="18" y="2" width="2" height="5" fill="#FFFFFF" />
+              <rect x="5" y="1" width="14" height="1" fill="#FEF9C3" />
+            </>
+          )}
+        </svg>
+      )}
+
+      {/* Crisp Compositor-Safe Hit Flash Overlay (no expensive CSS filter repaints) */}
+      {isHit && !isDead && (
+        <svg
+          viewBox="0 0 24 24"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          shapeRendering="crispEdges"
+          aria-hidden="true"
+        >
+          <rect x="6" y="4" width="12" height="14" fill="rgba(255, 250, 235, 0.36)" />
+          <rect x="5" y="7" width="14" height="8" fill="rgba(251, 113, 133, 0.24)" />
         </svg>
       )}
     </div>
@@ -636,6 +737,7 @@ interface TopDownNpcSpriteProps {
   npcId: NpcId;
   facing?: Direction;
   walkFrame?: 0 | 1;
+  showShadow?: boolean;
 }
 
 /**
@@ -645,6 +747,7 @@ export function TopDownNpcSprite({
   npcId,
   facing = 'down',
   walkFrame = 0,
+  showShadow = true,
 }: TopDownNpcSpriteProps) {
   const flipHorizontal = facing === 'left';
   const leftFootY = walkFrame === 1 ? 18 : 19;
@@ -660,8 +763,10 @@ export function TopDownNpcSprite({
       shapeRendering="crispEdges"
       aria-hidden="true"
     >
-      {/* Contact shadow */}
-      <rect x="6" y="20" width="12" height="3" fill="rgba(6, 9, 20, 0.52)" />
+      {/* Contact shadow (disabled inside world map where separate grounded shadow is used) */}
+      {showShadow && (
+        <rect x="6" y="20" width="12" height="3" fill="rgba(6, 9, 20, 0.52)" />
+      )}
 
       {npcId === 'elder' && (
         <>

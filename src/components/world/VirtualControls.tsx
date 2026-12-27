@@ -10,7 +10,7 @@ import {
   MessageSquare,
   RotateCcw,
 } from 'lucide-react';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {memo, useCallback, useEffect, useRef, useState} from 'react';
 import type {MovementVector, NpcDefinition} from '../../types/rpg';
 
 interface VirtualControlsProps {
@@ -97,7 +97,7 @@ function PadCell({isActive, label, subtle = false, children}: PadCellProps) {
   );
 }
 
-export function VirtualControls({
+export const VirtualControls = memo(function VirtualControls({
   activeVector,
   onVectorChange,
   onResetPosition,
@@ -286,8 +286,8 @@ export function VirtualControls({
                 : 'bg-[#1D2448]/88 border-[#6C7CC7] text-[#F4F6FF]'
           }`}
         >
-          <span className="font-pixel text-[8px] font-bold leading-none">
-            {locked ? 'LOCK' : isActive ? 'GO' : 'MOVE'}
+          <span className="font-thai text-[11px] font-bold leading-none">
+            {locked ? 'ล็อก' : isActive ? 'เดิน' : 'โยก'}
           </span>
         </div>
       </div>
@@ -334,8 +334,8 @@ export function VirtualControls({
                 : 'bg-[#12162E] border-[#232A52] text-[#7C8CD6]'
           }`}
         >
-          <span className="font-pixel text-[8.5px]">
-            {locked ? 'PAUSE' : isMoving ? 'WALK' : 'IDLE'}
+          <span className="font-thai text-[10px] font-bold leading-none">
+            {locked ? 'หยุด' : isMoving ? 'เดิน' : 'นิ่ง'}
           </span>
         </div>
         <PadCell isActive={dx === 1 && dy === 0} label="เดินขวา">
@@ -368,8 +368,8 @@ export function VirtualControls({
 
         <div className="p-3 bg-[#0D1021] border border-[#2C3566]">
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-pixel text-[#2EE59D]">
-              {locked ? 'PAUSED' : isMoving ? 'MOVING' : 'IDLE'}
+            <span className="font-thai font-bold text-[#2EE59D]">
+              {locked ? 'หยุดชั่วคราว' : isMoving ? 'กำลังเดิน' : 'พร้อมเดิน'}
             </span>
             <span className="font-pixel text-[#F5B82E] tabular-nums">
               X:{coords.x} Y:{coords.y}
@@ -404,4 +404,4 @@ export function VirtualControls({
       </div>
     </div>
   );
-}
+});

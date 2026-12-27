@@ -1,8 +1,10 @@
 import {ChevronRight, MessageSquare, X} from 'lucide-react';
 import type {ReactNode} from 'react';
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import type {NpcDefinition} from '../../types/rpg';
 import {TopDownNpcSprite} from './PixelWorldSprites';
+
+const DIALOGUE_OPEN_GUARD_MS = 240;
 
 interface NpcDialogueBoxProps {
   npc: NpcDefinition;
@@ -27,11 +29,49 @@ export function NpcDialogueBox({
   const currentText = npc.dialogueLines[lineIndex] ?? '';
   const hasNextLine = lineIndex < totalLines - 1;
 
+  const dialogCardRef = useRef<HTMLDivElement | null>(null);
+  const mountedAtRef = useRef<number>(0);
+  const closingRef = useRef(false);
+
+  useEffect(() => {
+    mountedAtRef.current = performance.now();
+    closingRef.current = false;
+
+    const rafId = window.requestAnimationFrame(() => {
+      dialogCardRef.current?.focus({preventScroll: true});
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [npc.id]);
+
+  const isWithinOpenGuard = () =>
+    performance.now() - mountedAtRef.current < DIALOGUE_OPEN_GUARD_MS;
+
+  const handleSafeClose = () => {
+    if (closingRef.current || isWithinOpenGuard()) return;
+    closingRef.current = true;
+    onClose();
+  };
+
+  const handleSafeNext = () => {
+    if (closingRef.current || isWithinOpenGuard() || !hasNextLine) return;
+    onNextLine();
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (isWithinOpenGuard()) return;
+
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        e.stopPropagation();
+        if (!closingRef.current) {
+          closingRef.current = true;
+          onClose();
+        }
       } else if (
         (e.key === 'Enter' || e.key === ' ') &&
         !questPanel &&
@@ -39,9 +79,11 @@ export function NpcDialogueBox({
         !blacksmithPanel
       ) {
         e.preventDefault();
+        e.stopPropagation();
         if (hasNextLine) {
-          onNextLine();
-        } else {
+          if (!closingRef.current) onNextLine();
+        } else if (!closingRef.current) {
+          closingRef.current = true;
           onClose();
         }
       }
@@ -56,9 +98,16 @@ export function NpcDialogueBox({
       role="dialog"
       aria-modal="true"
       aria-labelledby="npc-dialogue-name"
-      className="fixed inset-0 z-50 bg-[#070914]/70 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4 safe-inset-hud"
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 bg-[#070914]/82 flex items-end sm:items-center justify-center p-2 sm:p-4 safe-inset-hud"
     >
-      <div className="pixel-modal-enter w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl">
+      <div
+        ref={dialogCardRef}
+        tabIndex={-1}
+        className="pixel-modal-enter w-full max-w-2xl [@media(orientation:landscape)_and_(max-height:560px)]:max-w-4xl max-h-[calc(100dvh-16px)] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl focus:outline-none"
+      >
         {/* Pinned Header: NPC Pixel Avatar + Name + Role + Page Counter */}
         <header className="shrink-0 flex items-start justify-between gap-3 px-3.5 py-2.5 sm:px-5 sm:py-3.5 border-b-2 border-[#27305F] bg-[#161B36]">
           <div className="flex items-center gap-3 min-w-0">
@@ -123,10 +172,10 @@ export function NpcDialogueBox({
           <div className="grid grid-cols-2 sm:flex sm:flex-row items-stretch sm:items-center gap-2.5 sm:ml-auto">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleSafeClose}
               className={`${
                 hasNextLine ? 'pixel-btn-secondary' : 'pixel-btn-primary'
-              } inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold cursor-pointer`}
+              } inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold cursor-pointer touch-manipulation`}
             >
               <X className="w-4 h-4 shrink-0" />
               <span>ปิดบทสนทนา</span>
@@ -134,13 +183,13 @@ export function NpcDialogueBox({
 
             <button
               type="button"
-              onClick={onNextLine}
+              onClick={handleSafeNext}
               disabled={!hasNextLine}
               className={`${
                 hasNextLine
                   ? 'pixel-btn-primary cursor-pointer'
                   : 'pixel-btn-disabled'
-              } inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold`}
+              } inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold touch-manipulation`}
             >
               <span>ข้อความถัดไป</span>
               <ChevronRight className="w-4 h-4 shrink-0" />

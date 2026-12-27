@@ -681,7 +681,7 @@ export function ItemDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="item-detail-title"
-        className="fixed inset-0 z-50 bg-[#060812]/82 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
+        className="fixed inset-0 z-50 bg-[#060812]/88 flex items-center justify-center p-2 sm:p-4 safe-inset-hud"
       >
         {cardContent}
       </div>

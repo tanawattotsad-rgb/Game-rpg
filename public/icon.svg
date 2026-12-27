@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EduSpace RPG">
+  <rect width="512" height="512" rx="96" fill="#0D1021"/>
+  <!-- Outer Gold Shield Frame inside maskable safe zone (15% padding) -->
+  <path d="M256 78 L398 128 V252 C398 338 336 404 256 436 C176 404 114 338 114 252 V128 Z" fill="#1B244E" stroke="#F5B82E" stroke-width="18" stroke-linejoin="round"/>
+  <!-- Inner Royal Trim -->
+  <path d="M256 112 L368 152 V248 C368 318 318 372 256 398 C194 372 144 318 144 248 V152 Z" fill="#121836" stroke="#38BDF8" stroke-width="6" stroke-linejoin="round" opacity="0.85"/>
+  <!-- EduSpace Floating Knowledge Crystal -->
+  <polygon points="256,148 320,248 256,356 192,248" fill="#38BDF8"/>
+  <polygon points="256,148 320,248 256,256" fill="#BAE6FD"/>
+  <polygon points="256,256 320,248 256,356" fill="#0284C7"/>
+  <!-- Golden Orbit Ring -->
+  <ellipse cx="256" cy="256" rx="92" ry="30" fill="none" stroke="#F5B82E" stroke-width="10" transform="rotate(-18 256 256)"/>
+  <!-- Highlight Spark -->
+  <circle cx="236" cy="212" r="10" fill="#FFFFFF" opacity="0.9"/>
+</svg>

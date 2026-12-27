@@ -164,7 +164,7 @@ export function PixelModalShell({
       aria-modal="true"
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
-      className={`fixed inset-0 ${zIndexClass} bg-[#060812]/82 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4 safe-inset-hud`}
+      className={`fixed inset-0 ${zIndexClass} bg-[#060812]/88 flex items-center justify-center p-2 sm:p-4 safe-inset-hud`}
     >
       <div
         className={`pixel-modal-enter w-full ${maxWidthClass} max-h-[calc(100dvh-16px)] sm:max-h-[90dvh] flex flex-col overflow-hidden pixel-frame-gold bg-[#12162F] shadow-2xl`}

@@ -15,6 +15,7 @@ import type {
   EquippedGearMap,
   InventoryStackEntry,
   ItemStatBonuses,
+  SkillTreePassiveBonuses,
 } from '../types/rpg';
 
 export interface CharacterProgressionSummary {
@@ -156,13 +157,15 @@ export function computeEquipmentStatBonuses(
 }
 
 /**
- * Computes Base stats + Equipment Bonuses (including +N enhancements) = Effective Totals deterministically.
+ * Computes Base stats + Equipment Bonuses (including +N enhancements) + optional Skill Tree passives = Effective Totals deterministically.
+ * When skillTreePassiveBonuses is omitted/null/zero, output is 100% identical to prior behavior.
  */
 export function computeEffectiveCharacterStats(
   classId: CharacterClassId,
   rawXp: number,
   equipped: EquippedGearMap,
   itemsOrEnhancements?: InventoryStackEntry[] | Record<string, number> | null,
+  skillTreePassiveBonuses?: Partial<SkillTreePassiveBonuses> | null,
 ): {
   base: CharacterProgressionSummary;
   totals: ComputedEquipmentTotals;
@@ -174,6 +177,23 @@ export function computeEffectiveCharacterStats(
     itemsOrEnhancements,
   );
 
+  const skillHp =
+    skillTreePassiveBonuses && Number.isFinite(skillTreePassiveBonuses.hp)
+      ? Math.max(0, Math.floor(skillTreePassiveBonuses.hp ?? 0))
+      : 0;
+  const skillMp =
+    skillTreePassiveBonuses && Number.isFinite(skillTreePassiveBonuses.mp)
+      ? Math.max(0, Math.floor(skillTreePassiveBonuses.mp ?? 0))
+      : 0;
+  const skillAtk =
+    skillTreePassiveBonuses && Number.isFinite(skillTreePassiveBonuses.atk)
+      ? Math.max(0, Math.floor(skillTreePassiveBonuses.atk ?? 0))
+      : 0;
+  const skillDef =
+    skillTreePassiveBonuses && Number.isFinite(skillTreePassiveBonuses.def)
+      ? Math.max(0, Math.floor(skillTreePassiveBonuses.def ?? 0))
+      : 0;
+
   return {
     base,
     totals: {
@@ -181,10 +201,18 @@ export function computeEffectiveCharacterStats(
       bonusMp: bonuses.mp,
       bonusAtk: bonuses.atk,
       bonusDef: bonuses.def,
-      maxHp: base.maxHp + bonuses.hp,
-      maxMp: base.maxMp + bonuses.mp,
-      atk: base.atk + bonuses.atk,
-      def: base.def + bonuses.def,
+      ...(skillHp > 0 || skillMp > 0 || skillAtk > 0 || skillDef > 0
+        ? {
+            skillBonusHp: skillHp,
+            skillBonusMp: skillMp,
+            skillBonusAtk: skillAtk,
+            skillBonusDef: skillDef,
+          }
+        : {}),
+      maxHp: base.maxHp + bonuses.hp + skillHp,
+      maxMp: base.maxMp + bonuses.mp + skillMp,
+      atk: base.atk + bonuses.atk + skillAtk,
+      def: base.def + bonuses.def + skillDef,
     },
   };
 }

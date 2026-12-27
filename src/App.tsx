@@ -52,6 +52,11 @@ const BattleArenaView = lazy(() =>
     default: m.BattleArenaView,
   })),
 );
+const SkillTreeView = lazy(() =>
+  import('./components/skill/SkillTreeView').then((m) => ({
+    default: m.SkillTreeView,
+  })),
+);
 import type {
   AdventurerProfile,
   AppView,
@@ -71,11 +76,13 @@ import {
   loadAdventurerProfile,
   loadSavedCharacter,
   loadSoundEnabled,
+  loadUnifiedPlayerSnapshot,
   saveActiveView,
   saveAdventurerProfile,
   saveConfirmedCharacter,
   saveSoundEnabled,
 } from './utils/storage';
+import {INITIAL_WORLD_POSITION} from './data/worldMapData';
 import {useScreenOrientation} from './utils/useScreenOrientation';
 
 export default function App() {
@@ -89,6 +96,7 @@ export default function App() {
   const [activeBattleMonsterId, setActiveBattleMonsterId] =
     useState<MonsterId>('slime');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
+  const [skillTreeModalOpen, setSkillTreeModalOpen] = useState(false);
   const {isMobileLandscape, isMobilePortrait, requestLandscapeMode} = useScreenOrientation();
 
   useEffect(() => {
@@ -377,6 +385,16 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        playSelectSfx(soundEnabled);
+                        setSkillTreeModalOpen(true);
+                      }}
+                      className="font-pixel text-[11px] text-[#F5B82E] hover:underline py-1 min-h-[36px] cursor-pointer"
+                    >
+                      Skill Tree
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
                         playClickSfx(soundEnabled);
                         navigateToView('character-created');
                       }}
@@ -578,6 +596,33 @@ export default function App() {
         )}
         </Suspense>
       </main>
+
+      {skillTreeModalOpen && savedCharacter && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#070914]/86 flex items-center justify-center p-4">
+              <div className="pixel-frame px-6 py-4 bg-[#12162F] text-center">
+                <div className="font-pixel text-xs text-[#F5B82E]">LOADING SKILL TREE...</div>
+              </div>
+            </div>
+          }
+        >
+          <SkillTreeView
+            character={savedCharacter}
+            heroLevel={
+              loadUnifiedPlayerSnapshot(savedCharacter, INITIAL_WORLD_POSITION)
+                .effectiveStats.base.level
+            }
+            onPlayClick={() => playClickSfx(soundEnabled)}
+            onPlaySuccess={() => playLevelUpSfx(soundEnabled)}
+            onPlayError={() => playErrorSfx(soundEnabled)}
+            onClose={() => {
+              playClickSfx(soundEnabled);
+              setSkillTreeModalOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
 
       {activeView !== 'pixel-world' &&
         activeView !== 'learning-hub' &&

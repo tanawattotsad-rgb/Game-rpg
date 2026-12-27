@@ -17,9 +17,12 @@ import {
   calculateHeroAttackDamage,
   calculateSkillHealAmount,
   getMonsterById,
-  getSkillsForClass,
   MONSTERS,
 } from '../../data/combatData';
+import {
+  computeSkillTreePassiveBonuses,
+  getEffectiveSkillsForClass,
+} from '../../data/skillTreeData';
 import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
 import {evaluateAllQuests} from '../../data/questData';
@@ -59,6 +62,7 @@ import {
   loadQuestSaveState,
   loadQuizSaveState,
   loadShopSaveState,
+  loadSkillTreeSaveState,
   loadWorldSaveState,
   recordBattleOutcomeAndSave,
   saveWorldSaveState,
@@ -201,9 +205,18 @@ export function BattleArenaView({
     () => getMonsterById(monsterId) ?? MONSTERS[0],
     [monsterId],
   );
+  const [skillTreeSave] = useState(() => loadSkillTreeSaveState(character));
+  const skillTreePassiveBonuses = useMemo(
+    () =>
+      computeSkillTreePassiveBonuses(
+        character.classId,
+        skillTreeSave.ranksBySkillId,
+      ),
+    [character.classId, skillTreeSave.ranksBySkillId],
+  );
   const classSkills = useMemo(
-    () => getSkillsForClass(character.classId),
-    [character.classId],
+    () => getEffectiveSkillsForClass(character.classId, skillTreeSave.ranksBySkillId),
+    [character.classId, skillTreeSave.ranksBySkillId],
   );
   const basicAttackSkill = useMemo(
     () => classSkills.find((s) => s.isBasicAttack) ?? classSkills[0],
@@ -260,8 +273,15 @@ export function BattleArenaView({
         currentCombinedXp,
         inventorySave.equipped,
         inventorySave.items,
+        skillTreePassiveBonuses,
       ),
-    [character.classId, currentCombinedXp, inventorySave.equipped, inventorySave.items],
+    [
+      character.classId,
+      currentCombinedXp,
+      inventorySave.equipped,
+      inventorySave.items,
+      skillTreePassiveBonuses,
+    ],
   );
 
   const maxHeroHp = effectiveStats.totals.maxHp;
@@ -472,6 +492,7 @@ export function BattleArenaView({
       }),
       inventorySaveRef.current.equipped,
       inventorySaveRef.current.items,
+      skillTreePassiveBonuses,
     );
     const startHp = Math.max(1, Math.min(eff.totals.maxHp, loadedWorld.hp));
     const startMp = Math.max(0, Math.min(eff.totals.maxMp, loadedWorld.mp));

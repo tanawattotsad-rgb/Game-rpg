@@ -33,6 +33,8 @@ interface CharacterStatusModalProps {
   onPracticeStamina: () => void;
   onRestRecover: () => void;
   onOpenInventory?: () => void;
+  availableSkillPoints?: number;
+  onOpenSkillTree?: () => void;
   onClose: () => void;
 }
 
@@ -50,6 +52,8 @@ export function CharacterStatusModal({
   onPracticeStamina,
   onRestRecover,
   onOpenInventory,
+  availableSkillPoints = 0,
+  onOpenSkillTree,
   onClose,
 }: CharacterStatusModalProps) {
   useEffect(() => {
@@ -71,6 +75,10 @@ export function CharacterStatusModal({
   const bonusMp = computedTotals?.bonusMp ?? 0;
   const bonusAtk = computedTotals?.bonusAtk ?? 0;
   const bonusDef = computedTotals?.bonusDef ?? 0;
+  const skillBonusHp = computedTotals?.skillBonusHp ?? 0;
+  const skillBonusMp = computedTotals?.skillBonusMp ?? 0;
+  const skillBonusAtk = computedTotals?.skillBonusAtk ?? 0;
+  const skillBonusDef = computedTotals?.skillBonusDef ?? 0;
 
   const hpPct =
     effectiveMaxHp > 0
@@ -223,6 +231,7 @@ export function CharacterStatusModal({
                 <div className="text-[11px] text-[#9AA6D6] tabular-nums">
                   พื้นฐาน {progression.maxHp}
                   {bonusHp > 0 && <span className="text-[#2EE59D]"> (+{bonusHp})</span>}
+                  {skillBonusHp > 0 && <span className="text-[#F5B82E]"> (+{skillBonusHp} สกิล)</span>}
                 </div>
               </div>
 
@@ -237,6 +246,7 @@ export function CharacterStatusModal({
                 <div className="text-[11px] text-[#9AA6D6] tabular-nums">
                   พื้นฐาน {progression.maxMp}
                   {bonusMp > 0 && <span className="text-[#2EE59D]"> (+{bonusMp})</span>}
+                  {skillBonusMp > 0 && <span className="text-[#F5B82E]"> (+{skillBonusMp} สกิล)</span>}
                 </div>
               </div>
 
@@ -251,6 +261,7 @@ export function CharacterStatusModal({
                 <div className="text-[11px] text-[#9AA6D6] tabular-nums">
                   พื้นฐาน {progression.atk}
                   {bonusAtk > 0 && <span className="text-[#2EE59D]"> (+{bonusAtk})</span>}
+                  {skillBonusAtk > 0 && <span className="text-[#F5B82E]"> (+{skillBonusAtk} สกิล)</span>}
                 </div>
               </div>
 
@@ -265,6 +276,7 @@ export function CharacterStatusModal({
                 <div className="text-[11px] text-[#9AA6D6] tabular-nums">
                   พื้นฐาน {progression.def}
                   {bonusDef > 0 && <span className="text-[#2EE59D]"> (+{bonusDef})</span>}
+                  {skillBonusDef > 0 && <span className="text-[#F5B82E]"> (+{skillBonusDef} สกิล)</span>}
                 </div>
               </div>
             </div>
@@ -330,12 +342,29 @@ export function CharacterStatusModal({
             )}
 
             {/* Class Skill & Perk */}
-            <div className="p-3 bg-[#151B3B] border-2 border-[#344075] space-y-1.5">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#F5B82E] shrink-0" />
-                <span className="font-pixel text-[10px] text-[#F5B82E]">
-                  CLASS SKILL: {classInfo.classSkillName}
-                </span>
+            <div className="p-3 bg-[#151B3B] border-2 border-[#344075] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#F5B82E] shrink-0" />
+                  <span className="font-pixel text-[10px] text-[#F5B82E]">
+                    CLASS SKILL: {classInfo.classSkillName}
+                  </span>
+                </div>
+                {onOpenSkillTree && (
+                  <button
+                    type="button"
+                    onClick={onOpenSkillTree}
+                    className="pixel-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] text-xs font-bold cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>Skill Tree</span>
+                    {availableSkillPoints > 0 && (
+                      <span className="px-1.5 py-0.5 bg-[#0D1021] text-[#F5B82E] font-pixel text-[9px] tabular-nums">
+                        +{availableSkillPoints}
+                      </span>
+                    )}
+                  </button>
+                )}
               </div>
               <p className="text-xs sm:text-sm text-[#E2E8F0] leading-relaxed">
                 {classInfo.classSkillDescription}

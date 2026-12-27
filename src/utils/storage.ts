@@ -30,12 +30,21 @@ import type {
   ShopSaveData,
   ShopTradeResult,
   ShopTransactionRecord,
+  SkillTreePointsSummary,
+  SkillTreeSaveData,
+  SkillUpgradeCheckResult,
   SubjectId,
   SubjectQuizDefinition,
   WorldPositionState,
   WorldSaveData,
 } from '../types/rpg';
 import {getMonsterById, MONSTERS} from '../data/combatData';
+import {
+  canUpgradeSkillNode,
+  computeSkillPointSummary,
+  computeSkillTreePassiveBonuses,
+  sanitizeSkillRanksForClass,
+} from '../data/skillTreeData';
 import {findDungeonByBossMonsterId} from '../data/worldMapData';
 import {
   clampEnhancementLevel,
@@ -89,6 +98,7 @@ const INVENTORY_UI_PREFS_KEY = 'eduspace_rpg_inventory_ui_prefs_v1';
 const SHOP_SAVE_KEY = 'eduspace_rpg_shop_v1';
 const COMBAT_SAVE_KEY = 'eduspace_rpg_combat_v1';
 const ENHANCEMENT_SAVE_KEY = 'eduspace_rpg_enhancement_v1';
+const SKILL_TREE_SAVE_KEY = 'eduspace_rpg_skill_tree_v1';
 
 const VALID_CLASSES: CharacterClassId[] = ['warrior', 'mage', 'archer', 'healer'];
 const VALID_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
@@ -3038,6 +3048,11 @@ export function recordBattleOutcomeAndSave(params: {
 
   const shopSave = loadShopSaveState(character);
   const enhancementSave = loadEnhancementSaveState(character);
+  const skillTreeSave = loadSkillTreeSaveState(character);
+  const skillBonuses = computeSkillTreePassiveBonuses(
+    character.classId,
+    skillTreeSave.ranksBySkillId,
+  );
   const monster = getMonsterById(monsterId);
   const currentCombinedXp = computeCombinedCharacterXp({
     worldXp: currentWorldSave.xp,
@@ -3051,6 +3066,7 @@ export function recordBattleOutcomeAndSave(params: {
     currentCombinedXp,
     currentInventory.equipped,
     currentInventory.items,
+    skillBonuses,
   );
 
   if (
@@ -3170,6 +3186,7 @@ export function recordBattleOutcomeAndSave(params: {
     nextCombinedXp,
     nextInventory.equipped,
     nextInventory.items,
+    skillBonuses,
   );
   const leveledUp = isVictory && nextEffective.base.level > prevEffective.base.level;
 
@@ -3761,6 +3778,167 @@ export function enhanceEquipmentItemAndSave(params: {
   };
 }
 
+// === PHASE 7.1: SKILL TREE PERSISTENCE ===
+
+export function createDefaultSkillTreeSave(
+  character: SavedCharacterRecord,
+): SkillTreeSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    ranksBySkillId: {},
+    totalResets: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadSkillTreeSaveState(
+  character: SavedCharacterRecord,
+): SkillTreeSaveData {
+  const fallback = createDefaultSkillTreeSave(character);
+  try {
+    const raw = window.localStorage.getItem(SKILL_TREE_SAVE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<SkillTreeSaveData>;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    if (
+      parsed.characterId !== character.characterId ||
+      parsed.classId !== character.classId ||
+      parsed.callsign !== character.callsign
+    ) {
+      return fallback;
+    }
+
+    const cleanRanks = sanitizeSkillRanksForClass(
+      character.classId,
+      parsed.ranksBySkillId,
+    );
+    const totalResets =
+      typeof parsed.totalResets === 'number' &&
+      Number.isFinite(parsed.totalResets) &&
+      parsed.totalResets >= 0
+        ? Math.floor(parsed.totalResets)
+        : 0;
+
+    return {
+      version: 1,
+      characterId: character.characterId,
+      classId: character.classId,
+      callsign: character.callsign,
+      ranksBySkillId: cleanRanks,
+      totalResets,
+      updatedAt:
+        typeof parsed.updatedAt === 'string' && !Number.isNaN(Date.parse(parsed.updatedAt))
+          ? parsed.updatedAt
+          : fallback.updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveSkillTreeSaveState(
+  data: SkillTreeSaveData,
+  character: SavedCharacterRecord,
+): SkillTreeSaveData {
+  const clean: SkillTreeSaveData = {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    ranksBySkillId: sanitizeSkillRanksForClass(character.classId, data.ranksBySkillId),
+    totalResets:
+      typeof data.totalResets === 'number' &&
+      Number.isFinite(data.totalResets) &&
+      data.totalResets >= 0
+        ? Math.floor(data.totalResets)
+        : 0,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    window.localStorage.setItem(SKILL_TREE_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return clean;
+}
+
+export function upgradeSkillNodeAndSave(params: {
+  character: SavedCharacterRecord;
+  currentSave: SkillTreeSaveData;
+  nodeId: string;
+  heroLevel: number;
+}): {
+  ok: boolean;
+  reason?: SkillUpgradeCheckResult['reason'];
+  missingPrerequisiteNameThai?: string;
+  nextSave: SkillTreeSaveData;
+  pointsSummary: SkillTreePointsSummary;
+} {
+  const {character, currentSave, nodeId, heroLevel} = params;
+  const cleanCurrentRanks = sanitizeSkillRanksForClass(
+    character.classId,
+    currentSave.ranksBySkillId,
+  );
+  const check = canUpgradeSkillNode(
+    character.classId,
+    heroLevel,
+    cleanCurrentRanks,
+    nodeId,
+  );
+  if (!check.ok) {
+    return {
+      ok: false,
+      reason: check.reason,
+      missingPrerequisiteNameThai: check.missingPrerequisiteNameThai,
+      nextSave: currentSave,
+      pointsSummary: computeSkillPointSummary(
+        character.classId,
+        heroLevel,
+        cleanCurrentRanks,
+      ),
+    };
+  }
+
+  const nextRanks = {
+    ...cleanCurrentRanks,
+    [nodeId]: (cleanCurrentRanks[nodeId] ?? 0) + 1,
+  };
+  const nextSave = saveSkillTreeSaveState(
+    {
+      ...currentSave,
+      ranksBySkillId: nextRanks,
+    },
+    character,
+  );
+
+  return {
+    ok: true,
+    nextSave,
+    pointsSummary: computeSkillPointSummary(
+      character.classId,
+      heroLevel,
+      nextSave.ranksBySkillId,
+    ),
+  };
+}
+
+export function resetSkillTreeAndSave(
+  character: SavedCharacterRecord,
+  currentSave: SkillTreeSaveData,
+): SkillTreeSaveData {
+  return saveSkillTreeSaveState(
+    {
+      ...currentSave,
+      ranksBySkillId: {},
+      totalResets: Math.max(0, Math.floor(currentSave.totalResets || 0)) + 1,
+    },
+    character,
+  );
+}
+
 export interface UnifiedPlayerSnapshot {
   worldSave: WorldSaveData;
   learningProgress: LearningProgressData;
@@ -3769,6 +3947,7 @@ export interface UnifiedPlayerSnapshot {
   shopSave: ShopSaveData;
   combatSave: CombatSaveData;
   enhancementSave: EnhancementSaveData;
+  skillTreeSave: SkillTreeSaveData;
   inventorySave: InventorySaveData;
   newlySyncedQuestItemNames: string[];
   totalCombinedXp: number;
@@ -3780,7 +3959,7 @@ export interface UnifiedPlayerSnapshot {
  * Loads all persisted RPG save slices together as a single consistent snapshot.
  * - Auto-syncs newly claimed quest rewards into Inventory (idempotent, anti-duplication).
  * - Computes combined EXP across World, Learning Lessons, Quizzes, Quests, and Combat.
- * - Computes effective character stats (base + equipped gear + enhancement bonuses) and Gold.
+ * - Computes effective character stats (base + equipped gear + enhancement + skill tree passives) and Gold.
  */
 export function loadUnifiedPlayerSnapshot(
   character: SavedCharacterRecord,
@@ -3794,6 +3973,7 @@ export function loadUnifiedPlayerSnapshot(
   const shopSave = loadShopSaveState(character);
   const combatSave = loadCombatSaveState(character);
   const enhancementSave = loadEnhancementSaveState(character);
+  const skillTreeSave = loadSkillTreeSaveState(character);
 
   const totalCombinedXp = computeCombinedCharacterXp({
     worldXp: worldSave.xp,
@@ -3812,11 +3992,17 @@ export function loadUnifiedPlayerSnapshot(
   );
   const inventorySave = synced.nextInventory;
 
+  const skillBonuses = computeSkillTreePassiveBonuses(
+    character.classId,
+    skillTreeSave.ranksBySkillId,
+  );
+
   const effectiveStats = computeEffectiveCharacterStats(
     character.classId,
     totalCombinedXp,
     inventorySave.equipped,
     inventorySave.items,
+    skillBonuses,
   );
 
   const gold = computePlayerGold(
@@ -3834,6 +4020,7 @@ export function loadUnifiedPlayerSnapshot(
     shopSave,
     combatSave,
     enhancementSave,
+    skillTreeSave,
     inventorySave,
     newlySyncedQuestItemNames: synced.newlySyncedItemNames,
     totalCombinedXp,

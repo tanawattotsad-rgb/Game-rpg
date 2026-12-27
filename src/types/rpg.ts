@@ -604,6 +604,10 @@ export interface ComputedEquipmentTotals {
   bonusMp: number;
   bonusAtk: number;
   bonusDef: number;
+  skillBonusHp?: number;
+  skillBonusMp?: number;
+  skillBonusAtk?: number;
+  skillBonusDef?: number;
   maxHp: number;
   maxMp: number;
   atk: number;
@@ -947,4 +951,71 @@ export interface EnhancementActionResult {
   attempt?: EnhancementAttemptRecord;
 }
 
+// === PHASE 7.1: SKILL TREE SYSTEM ===
 
+export type SkillNodeKind = 'passive' | 'active_upgrade';
+
+export interface SkillTreePassiveBonuses {
+  hp: number;
+  mp: number;
+  atk: number;
+  def: number;
+}
+
+export interface SkillTreeActiveUpgradePerRank {
+  targetSkillId: string;
+  powerMultiplierDelta?: number;
+  cooldownMsDelta?: number;
+  mpCostDelta?: number;
+  critChanceBonusDelta?: number;
+  healHpAmountDelta?: number;
+  healHpScalingAtkDelta?: number;
+  ignoreDefFractionDelta?: number;
+  defenseBuffPercentDelta?: number;
+  defenseBuffDurationMsDelta?: number;
+}
+
+export interface SkillTreeNodeDefinition {
+  id: string;
+  classId: CharacterClassId;
+  nameThai: string;
+  nameEnglish: string;
+  descriptionThai: string;
+  kind: SkillNodeKind;
+  tier: 1 | 2 | 3;
+  lane: 0 | 1;
+  maxRank: number;
+  requiredLevel: number;
+  prerequisiteSkillId?: string;
+  accentHex: string;
+  passivePerRank?: Partial<SkillTreePassiveBonuses>;
+  activeUpgradePerRank?: SkillTreeActiveUpgradePerRank;
+}
+
+export interface SkillTreeSaveData {
+  version: 1;
+  characterId: string;
+  classId: CharacterClassId;
+  callsign: string;
+  ranksBySkillId: Record<string, number>;
+  totalResets: number;
+  updatedAt: string;
+}
+
+export interface SkillTreePointsSummary {
+  level: number;
+  totalPoints: number;
+  spentPoints: number;
+  availablePoints: number;
+}
+
+export interface SkillUpgradeCheckResult {
+  ok: boolean;
+  reason?:
+    | 'node_not_found'
+    | 'max_rank'
+    | 'level_locked'
+    | 'prerequisite_locked'
+    | 'no_points';
+  missingPrerequisiteNameThai?: string;
+}

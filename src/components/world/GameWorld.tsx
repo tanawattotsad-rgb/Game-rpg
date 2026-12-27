@@ -15,7 +15,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {findNearestMonsterSpawn} from '../../data/combatData';
 import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
@@ -25,6 +25,10 @@ import {
   NPC_INTERACT_RADIUS,
 } from '../../data/npcData';
 import {evaluateAllQuests} from '../../data/questData';
+import {
+  computeSkillPointSummary,
+  computeSkillTreePassiveBonuses,
+} from '../../data/skillTreeData';
 import {
   canOccupyPosition,
   clampPositionToMap,
@@ -52,6 +56,7 @@ import type {
   QuizSaveData,
   SavedCharacterRecord,
   ShopSaveData,
+  SkillTreeSaveData,
   TileType,
   WorldPositionState,
   WorldSaveData,
@@ -73,6 +78,7 @@ import {
   loadQuestSaveState,
   loadQuizSaveState,
   loadShopSaveState,
+  loadSkillTreeSaveState,
   loadWorldSaveState,
   recordVisitedZoneAndSave,
   saveMiniMapOpen,
@@ -101,6 +107,12 @@ import {PlayerStatusPanel, SmoothVitalBar} from './PlayerStatusPanel';
 import {QuickMenu} from './QuickMenu';
 import {VirtualControls} from './VirtualControls';
 import {WorldMap, type WorldMapHandle, type WorldRewardPopup} from './WorldMap';
+
+const SkillTreeView = lazy(() =>
+  import('../skill/SkillTreeView').then((m) => ({
+    default: m.SkillTreeView,
+  })),
+);
 
 interface GameWorldProps {
   character: SavedCharacterRecord;
@@ -203,6 +215,19 @@ export function GameWorld({
   const [enhancementSave] = useState<EnhancementSaveData>(() =>
     loadEnhancementSaveState(character),
   );
+  const [skillTreeSave, setSkillTreeSave] = useState<SkillTreeSaveData>(() =>
+    loadSkillTreeSaveState(character),
+  );
+  const skillTreePassiveBonuses = useMemo(
+    () =>
+      computeSkillTreePassiveBonuses(
+        character.classId,
+        skillTreeSave.ranksBySkillId,
+      ),
+    [character.classId, skillTreeSave.ranksBySkillId],
+  );
+  const skillTreePassiveBonusesRef = useRef(skillTreePassiveBonuses);
+  skillTreePassiveBonusesRef.current = skillTreePassiveBonuses;
 
   const [xp, setXp] = useState<number>(() => initialSave.xp);
   const initialCombinedXp = computeCombinedCharacterXp({
@@ -229,6 +254,7 @@ export function GameWorld({
     initialCombinedXp,
     inventorySave.equipped,
     inventorySave.items,
+    skillTreePassiveBonuses,
   );
 
   const [playerPos, setPlayerPos] = useState<WorldPositionState>(() => initialSave.position);
@@ -250,6 +276,7 @@ export function GameWorld({
   const [activeNpc, setActiveNpc] = useState<NpcDefinition | null>(null);
   const [dialogueLineIndex, setDialogueLineIndex] = useState(0);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [skillTreeOpen, setSkillTreeOpen] = useState(false);
   const [encounterModalOpen, setEncounterModalOpen] = useState(false);
   const [hudHidden, setHudHidden] = useState(false);
   const [systemMenuOpen, setSystemMenuOpen] = useState(false);
@@ -278,6 +305,16 @@ export function GameWorld({
     xp + academyBonusXp,
     inventorySave.equipped,
     inventorySave.items,
+    skillTreePassiveBonuses,
+  );
+  const skillPointSummary = useMemo(
+    () =>
+      computeSkillPointSummary(
+        character.classId,
+        progression.level,
+        skillTreeSave.ranksBySkillId,
+      ),
+    [character.classId, progression.level, skillTreeSave.ranksBySkillId],
   );
 
   const worldMapRef = useRef<WorldMapHandle | null>(null);
@@ -334,6 +371,7 @@ export function GameWorld({
   isDialogueOpenRef.current =
     activeNpc !== null ||
     statusOpen ||
+    skillTreeOpen ||
     encounterModalOpen ||
     rewardModalData !== null ||
     levelUpModalData !== null ||
@@ -416,6 +454,7 @@ export function GameWorld({
         targetWorldXp + academyBonusXpRef.current,
         inventorySaveRef.current.equipped,
         inventorySaveRef.current.items,
+        skillTreePassiveBonusesRef.current,
       );
       const targetHp = Math.min(targetEffective.totals.maxHp, overrides?.hp ?? hpRef.current);
       const targetMp = Math.min(targetEffective.totals.maxMp, overrides?.mp ?? mpRef.current);
@@ -496,6 +535,7 @@ export function GameWorld({
       xpRef.current + academyBonusXpRef.current,
       inventorySaveRef.current.equipped,
       inventorySaveRef.current.items,
+      skillTreePassiveBonusesRef.current,
     );
     const nextMp = Math.max(0, mpRef.current - 15);
     const nextHp =
@@ -533,6 +573,7 @@ export function GameWorld({
       xpRef.current + academyBonusXpRef.current,
       inventorySaveRef.current.equipped,
       inventorySaveRef.current.items,
+      skillTreePassiveBonusesRef.current,
     );
     hpRef.current = eff.totals.maxHp;
     mpRef.current = eff.totals.maxMp;
@@ -611,6 +652,7 @@ export function GameWorld({
           nextXp + academyBonusXpRef.current,
           inventorySaveRef.current.equipped,
           inventorySaveRef.current.items,
+          skillTreePassiveBonusesRef.current,
         );
 
         if (nextEff.base.level > prevProg.level) {
@@ -798,13 +840,13 @@ export function GameWorld({
         setMapFadePhase('idle');
         isWarpingRef.current = false;
         isDialogueOpenRef.current =
-          activeNpcRef.current !== null || statusOpen || encounterModalOpen;
+          activeNpcRef.current !== null || statusOpen || skillTreeOpen || encounterModalOpen;
         portalWarpCooldownUntilRef.current = performance.now() + 600;
       }, 340);
 
       warpTimeoutsRef.current.push(swapTid, doneTid);
     },
-    [encounterModalOpen, onBumpSound, onStepSound, persistWorldSave, showQuickNotice, statusOpen],
+    [encounterModalOpen, onBumpSound, onStepSound, persistWorldSave, showQuickNotice, skillTreeOpen, statusOpen],
   );
 
   // Keyboard listener tracking multi-key holds for diagonal movement + talk shortcut
@@ -1043,7 +1085,11 @@ export function GameWorld({
 
   const isDialogueOpen = activeNpc !== null;
   const isUiLocked =
-    isDialogueOpen || statusOpen || encounterModalOpen || mapFadePhase !== 'idle';
+    isDialogueOpen ||
+    statusOpen ||
+    skillTreeOpen ||
+    encounterModalOpen ||
+    mapFadePhase !== 'idle';
   const isMoving = !isUiLocked && (activeVector.dx !== 0 || activeVector.dy !== 0);
   const zoneLabel = getZoneLabelAt(playerPos.x, playerPos.y, currentMapId);
 
@@ -1143,6 +1189,7 @@ export function GameWorld({
       xpRef.current + updatedBonusXp,
       syncedInv.nextInventory.equipped,
       syncedInv.nextInventory.items,
+      skillTreePassiveBonusesRef.current,
     );
 
     if (nextEff.base.level > prevLevel) {
@@ -1281,6 +1328,7 @@ export function GameWorld({
       xpRef.current + updatedBonusXp,
       syncedInv.nextInventory.equipped,
       syncedInv.nextInventory.items,
+      skillTreePassiveBonusesRef.current,
     );
 
     if (nextEff.base.level > prevLevel) {
@@ -1575,6 +1623,29 @@ export function GameWorld({
                     >
                       <Shield className="w-4 h-4 text-[#F5B82E] shrink-0" />
                       <span>สถานะตัวละคร</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onStepSound();
+                        stopMovementInputs();
+                        setSystemMenuOpen(false);
+                        setQuickMenuOpen(false);
+                        setSkillTreeOpen(true);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] bg-[#161B36] hover:bg-[#212952] border border-[#F5B82E]/60 font-thai text-xs font-semibold text-[#FDE68A] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Sparkles className="w-4 h-4 text-[#F5B82E] shrink-0" />
+                        <span>Skill Tree</span>
+                      </span>
+                      {skillPointSummary.availablePoints > 0 && (
+                        <span className="px-1.5 py-0.5 bg-[#0D1021] border border-[#F5B82E] font-pixel text-[9px] text-[#F5B82E] tabular-nums">
+                          +{skillPointSummary.availablePoints}
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -2120,8 +2191,61 @@ export function GameWorld({
             persistWorldSave('auto');
             onOpenInventory();
           }}
+          availableSkillPoints={skillPointSummary.availablePoints}
+          onOpenSkillTree={() => {
+            handleCloseStatus();
+            setSkillTreeOpen(true);
+          }}
           onClose={handleCloseStatus}
         />
+      )}
+
+      {/* Phase 7.1: Skill Tree Modal (Lazy-loaded) */}
+      {skillTreeOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#070914]/86 flex items-center justify-center p-4">
+              <div className="pixel-frame px-6 py-4 bg-[#12162F] text-center">
+                <div className="font-pixel text-xs text-[#F5B82E]">LOADING SKILL TREE...</div>
+              </div>
+            </div>
+          }
+        >
+          <SkillTreeView
+            character={character}
+            heroLevel={progression.level}
+            initialSave={skillTreeSave}
+            onSaveChanged={(nextSave) => {
+              setSkillTreeSave(nextSave);
+              const nextBonus = computeSkillTreePassiveBonuses(
+                character.classId,
+                nextSave.ranksBySkillId,
+              );
+              const nextEff = computeEffectiveCharacterStats(
+                character.classId,
+                xpRef.current + academyBonusXpRef.current,
+                inventorySaveRef.current.equipped,
+                inventorySaveRef.current.items,
+                nextBonus,
+              );
+              if (hpRef.current > nextEff.totals.maxHp) {
+                hpRef.current = nextEff.totals.maxHp;
+                setCurrentHp(nextEff.totals.maxHp);
+              }
+              if (mpRef.current > nextEff.totals.maxMp) {
+                mpRef.current = nextEff.totals.maxMp;
+                setCurrentMp(nextEff.totals.maxMp);
+              }
+            }}
+            onPlayClick={onStepSound}
+            onPlaySuccess={onLevelUpSound}
+            onPlayError={onBumpSound}
+            onClose={() => {
+              onStepSound();
+              setSkillTreeOpen(false);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Monster Battle Zones Encounter Selector Modal */}

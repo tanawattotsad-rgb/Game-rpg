@@ -379,9 +379,11 @@ export const VirtualControls = memo(function VirtualControls({
             <div className="text-xs sm:text-sm font-semibold text-white truncate">
               {zoneLabel}
             </div>
-            <span className="font-pixel text-[9px] text-[#38BDF8] shrink-0 tabular-nums">
-              NPC {talkedCount}/{totalNpcCount}
-            </span>
+            {totalNpcCount > 0 && (
+              <span className="font-pixel text-[9px] text-[#38BDF8] shrink-0 tabular-nums">
+                NPC {talkedCount}/{totalNpcCount}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-[11px] text-[#9AA6D6]">
             {locked
@@ -399,7 +401,7 @@ export const VirtualControls = memo(function VirtualControls({
           }`}
         >
           <RotateCcw className="w-4 h-4 shrink-0" />
-          <span>กลับจุดเริ่มต้นกลางหมู่บ้าน</span>
+          <span>กลับจุดเริ่มต้นแผนที่</span>
         </button>
       </div>
     </div>

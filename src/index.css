@@ -604,6 +604,44 @@
   animation: lanternWarmFlicker 1.9s ease-in-out infinite;
 }
 
+@keyframes worldPortalPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes worldFireflyDrift {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  30% {
+    opacity: 0.95;
+    transform: translate3d(7px, -10px, 0) scale(1.15);
+  }
+  65% {
+    opacity: 0.45;
+    transform: translate3d(-5px, -16px, 0) scale(0.95);
+  }
+}
+
+.world-portal-pulse {
+  animation: worldPortalPulse 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.world-firefly-drift {
+  animation: worldFireflyDrift 6.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 /* Clean HUD crisp Royal Navy surface (zero backdrop-blur for smooth Android GPU performance) */
 .hud-bar-surface {
   background: rgba(13, 16, 33, 0.96);

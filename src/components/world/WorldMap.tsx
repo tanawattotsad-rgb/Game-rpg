@@ -18,6 +18,7 @@ import type {
   CharacterClassId,
   Direction,
   MapId,
+  MapPortal,
   MonsterDefinition,
   MonsterId,
   NpcDefinition,
@@ -79,6 +80,20 @@ const AMBIENT_MOTES = [
   {left: '24%', top: '78%', delay: '2.5s', size: 3},
 ] as const;
 
+/** Precomputed glowing jade fireflies for Emerald Forest (10 particles, CSS transform+opacity only) */
+const EMERALD_FIREFLIES = [
+  {left: '10%', top: '24%', delay: '0s', size: 4},
+  {left: '22%', top: '66%', delay: '1.4s', size: 3},
+  {left: '35%', top: '30%', delay: '2.7s', size: 4},
+  {left: '47%', top: '74%', delay: '0.6s', size: 3},
+  {left: '58%', top: '22%', delay: '3.4s', size: 4},
+  {left: '66%', top: '58%', delay: '1.9s', size: 4},
+  {left: '74%', top: '36%', delay: '4.0s', size: 3},
+  {left: '84%', top: '68%', delay: '2.2s', size: 4},
+  {left: '91%', top: '28%', delay: '0.9s', size: 3},
+  {left: '29%', top: '82%', delay: '3.1s', size: 3},
+] as const;
+
 interface WorldMapProps {
   mapId?: MapId;
   playerPos: WorldPositionState;
@@ -92,6 +107,8 @@ interface WorldMapProps {
   onNpcTooFar?: (npc: NpcDefinition) => void;
   nearbyMonsterId?: MonsterId | null;
   onEngageMonster?: (monster: MonsterDefinition) => void;
+  nearbyPortalId?: string | null;
+  onUsePortal?: (portal: MapPortal) => void;
   rewardPopups?: WorldRewardPopup[];
   stepDust?: {x: number; y: number; key: number} | null;
 }
@@ -149,6 +166,8 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
     onNpcTooFar,
     nearbyMonsterId = null,
     onEngageMonster,
+    nearbyPortalId = null,
+    onUsePortal,
     rewardPopups = [],
     stepDust = null,
   },
@@ -312,10 +331,15 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
     return () => observer.disconnect();
   }, [applyCameraTransform, mapPixelHeight, mapPixelWidth]);
 
-  // Keep camera synced when playerPos updates via React (initial load / reset spawn)
+  // Snap camera immediately on map switch so warping never lerps across maps
+  useEffect(() => {
+    hasSnappedRef.current = false;
+  }, [mapDef.id]);
+
+  // Keep camera synced when playerPos updates via React (initial load / reset spawn / map warp)
   useEffect(() => {
     syncPlayerPosition(playerPos);
-  }, [playerPos, syncPlayerPosition]);
+  }, [mapDef.id, playerPos, syncPlayerPosition]);
 
   // Cleanup camera rAF on unmount
   useEffect(() => {
@@ -342,7 +366,11 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
       aria-label={`แผนที่${mapDef.nameThai} EduSpace RPG`}
     >
       {/* Layer 0: Far & Mid Parallax Sky, Pixel Mountains & Pine Hills */}
-      <ParallaxFarBackdrop farRef={parallaxFarRef} midRef={parallaxMidRef} />
+      <ParallaxFarBackdrop
+        farRef={parallaxFarRef}
+        midRef={parallaxMidRef}
+        theme={mapDef.theme}
+      />
 
       {/* Camera Layer: Smooth Exponential Follow & Strictly Clamped Inside Map */}
       <div
@@ -388,47 +416,82 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
 
         {/* Crisp Map Landmark Labels (above canopies/roofs inside isolated map stack) */}
         {mapDef.id === 'starter_village' && (
-          <>
-            <div
-              className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F5B82E]/90 shadow-md"
-              style={{
-                left: `${4.2 * TILE_PIXEL_SIZE}px`,
-                top: `${1.25 * TILE_PIXEL_SIZE}px`,
-                zIndex: 520,
-              }}
-            >
-              <span className="font-pixel text-[8px] text-[#FDE68A] whitespace-nowrap block leading-none">
-                ACADEMY
-              </span>
-            </div>
-
-            <div
-              className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#38BDF8]/90 shadow-md"
-              style={{
-                left: `${17.9 * TILE_PIXEL_SIZE}px`,
-                top: `${1.25 * TILE_PIXEL_SIZE}px`,
-                zIndex: 520,
-              }}
-            >
-              <span className="font-pixel text-[8px] text-[#BAE6FD] whitespace-nowrap block leading-none">
-                GUILD &amp; SHOP
-              </span>
-            </div>
-
-            <div
-              className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F97316]/90 shadow-md"
-              style={{
-                left: `${18.3 * TILE_PIXEL_SIZE}px`,
-                top: `${10.35 * TILE_PIXEL_SIZE}px`,
-                zIndex: 520,
-              }}
-            >
-              <span className="font-pixel text-[8px] text-[#FDBA74] whitespace-nowrap block leading-none">
-                FORGE
-              </span>
-            </div>
-          </>
+          <div
+            className="absolute pointer-events-none px-1.5 py-[2px] bg-[#0D1021]/86 border border-[#F5B82E]/90 shadow-md"
+            style={{
+              left: `${4.2 * TILE_PIXEL_SIZE}px`,
+              top: `${1.25 * TILE_PIXEL_SIZE}px`,
+              zIndex: 520,
+            }}
+          >
+            <span className="font-pixel text-[8px] text-[#FDE68A] whitespace-nowrap block leading-none">
+              ACADEMY
+            </span>
+          </div>
         )}
+
+        {/* Map Portals (Pulsing Pixel Rune Pads + Clear Thai Destination Label) */}
+        {mapDef.portals.map((portal) => {
+          const isNear = nearbyPortalId === portal.id;
+          const accent = mapDef.theme?.portalAccentHex ?? '#2EE59D';
+          const glowRgb = mapDef.theme?.portalGlowRgb ?? '46, 229, 157';
+          return (
+            <button
+              key={portal.id}
+              type="button"
+              onClick={() => onUsePortal?.(portal)}
+              aria-label={portal.labelThai}
+              className="absolute flex items-center justify-center cursor-pointer group"
+              style={{
+                left: `${portal.x * TILE_PIXEL_SIZE}px`,
+                top: `${portal.y * TILE_PIXEL_SIZE}px`,
+                width: `${TILE_PIXEL_SIZE}px`,
+                height: `${TILE_PIXEL_SIZE}px`,
+                zIndex: getDepthZIndex(portal.y - 0.12),
+              }}
+            >
+              {/* Soft Pulsing Outer Aura */}
+              <span
+                aria-hidden="true"
+                className="world-portal-pulse pointer-events-none absolute inset-[-6px] rounded-full"
+                style={{
+                  background: `radial-gradient(circle, rgba(${glowRgb}, 0.55) 0%, rgba(${glowRgb}, 0.18) 54%, rgba(${glowRgb}, 0) 74%)`,
+                }}
+              />
+              {/* Pixel Portal Pad */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none relative w-9 h-9 border-2 flex items-center justify-center transition-transform group-hover:scale-105"
+                style={{
+                  borderColor: isNear ? '#FFF3C4' : accent,
+                  backgroundColor: `rgba(${glowRgb}, ${isNear ? 0.42 : 0.25})`,
+                  boxShadow: isNear
+                    ? `0 0 0 2px ${accent}, inset 0 0 8px rgba(255, 255, 255, 0.55)`
+                    : `inset 0 0 6px rgba(${glowRgb}, 0.65)`,
+                }}
+              >
+                <span
+                  className="w-4 h-4 rotate-45 border"
+                  style={{
+                    borderColor: isNear ? '#FFFFFF' : '#E2FBE9',
+                    backgroundColor: accent,
+                    opacity: isNear ? 0.95 : 0.8,
+                  }}
+                />
+              </span>
+              {/* Compact Non-Blocking Thai Destination Badge */}
+              <span
+                className={`pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-[2px] bg-[#0D1021]/92 border font-thai text-[9px] font-bold whitespace-nowrap leading-none shadow-md ${
+                  isNear
+                    ? 'border-[#F5B82E] text-[#FEF08A]'
+                    : 'border-[#4B5896] text-[#E2E8F0]'
+                }`}
+              >
+                {portal.labelThai}
+              </span>
+            </button>
+          );
+        })}
 
         {/* Walking Footstep Dust Puff */}
         {stepDust && (
@@ -553,27 +616,42 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
         ))}
       </div>
 
-      {/* Layer 3: Foreground Parallax Foliage Rim, Sunlight Shafts & Ambient Motes */}
-      <ParallaxForegroundOverlay fgRef={parallaxFgRef} />
+      {/* Layer 3: Foreground Parallax Foliage Rim, Sunlight Shafts & Ambient Particles */}
+      <ParallaxForegroundOverlay fgRef={parallaxFgRef} theme={mapDef.theme} />
 
       <div
         className="pointer-events-none absolute inset-0 overflow-hidden"
         style={{zIndex: 565}}
         aria-hidden="true"
       >
-        {AMBIENT_MOTES.map((mote, i) => (
-          <span
-            key={i}
-            className="world-ambient-mote absolute bg-[#FEF08A]/55"
-            style={{
-              left: mote.left,
-              top: mote.top,
-              width: `${mote.size}px`,
-              height: `${mote.size}px`,
-              animationDelay: mote.delay,
-            }}
-          />
-        ))}
+        {mapDef.theme?.particleKind === 'fireflies'
+          ? EMERALD_FIREFLIES.map((fly, i) => (
+              <span
+                key={`ff-${i}`}
+                className="world-firefly-drift absolute bg-[#A7F3D0]"
+                style={{
+                  left: fly.left,
+                  top: fly.top,
+                  width: `${fly.size}px`,
+                  height: `${fly.size}px`,
+                  animationDelay: fly.delay,
+                  boxShadow: '0 0 6px #6EE7B7',
+                }}
+              />
+            ))
+          : AMBIENT_MOTES.map((mote, i) => (
+              <span
+                key={`mote-${i}`}
+                className="world-ambient-mote absolute bg-[#FEF08A]/55"
+                style={{
+                  left: mote.left,
+                  top: mote.top,
+                  width: `${mote.size}px`,
+                  height: `${mote.size}px`,
+                  animationDelay: mote.delay,
+                }}
+              />
+            ))}
       </div>
     </div>
   );

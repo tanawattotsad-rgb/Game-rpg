@@ -27,7 +27,22 @@ export type TileType =
   | 'house_wall'
   | 'house_door';
 
-export type MapId = 'starter_village';
+export type MapId = 'starter_village' | 'emerald_forest';
+
+export interface MapThemeConfig {
+  ambientTint: string;
+  fogGlowColor: string;
+  particleKind: 'motes' | 'fireflies';
+  skyGradient: string;
+  mountainColor: string;
+  hillFarColor: string;
+  hillNearColor: string;
+  canopySilhouetteColor: string;
+  sunbeamColor: string;
+  sunbeamOpacity: number;
+  portalAccentHex: string;
+  portalGlowRgb: string;
+}
 
 export interface MapPortal {
   id: string;
@@ -56,6 +71,7 @@ export interface WorldMapDefinition {
   defaultSpawn: WorldPositionState;
   zones: MapZoneDef[];
   portals: MapPortal[];
+  theme?: MapThemeConfig;
 }
 
 export interface WorldPositionState {

@@ -251,7 +251,7 @@ export function saveActiveView(view: AppView): void {
 function sanitizePosition(
   candidate: unknown,
   defaultPos: WorldPositionState,
-  validatePos?: (x: number, y: number) => boolean,
+  validatePos?: (x: number, y: number, mapId?: MapId) => boolean,
   mapId: MapId = DEFAULT_MAP_ID,
 ): WorldPositionState {
   if (!candidate || typeof candidate !== 'object') {
@@ -275,7 +275,7 @@ function sanitizePosition(
       ? raw.y
       : defaultPos.y;
 
-  if (validatePos && !validatePos(x, y)) {
+  if (validatePos && !validatePos(x, y, mapId)) {
     return defaultPos;
   }
   return {x, y, direction};
@@ -373,7 +373,7 @@ export function createDefaultWorldSave(
 export function loadWorldSaveState(
   character: SavedCharacterRecord,
   defaultPos: WorldPositionState,
-  validatePos?: (x: number, y: number) => boolean,
+  validatePos?: (x: number, y: number, mapId?: MapId) => boolean,
 ): WorldSaveData {
   const fallbackPos = loadWorldPosition(defaultPos, validatePos);
   const fallbackSave = createDefaultWorldSave(character, fallbackPos);

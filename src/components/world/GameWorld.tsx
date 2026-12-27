@@ -11,6 +11,7 @@ import {
   Save,
   Settings,
   Shield,
+  Sparkles,
   Swords,
   X,
 } from 'lucide-react';
@@ -26,10 +27,13 @@ import {
 import {evaluateAllQuests} from '../../data/questData';
 import {
   canOccupyPosition,
+  clampPositionToMap,
   DEFAULT_MAP_ID,
+  findNearestPortal,
   getMapDefinition,
   getZoneLabelAt,
   INITIAL_WORLD_POSITION,
+  PORTAL_INTERACT_RADIUS,
 } from '../../data/worldMapData';
 import type {
   CombatSaveData,
@@ -37,6 +41,8 @@ import type {
   EnhancementSaveData,
   InventorySaveData,
   LearningProgressData,
+  MapId,
+  MapPortal,
   MonsterDefinition,
   MonsterId,
   MovementVector,
@@ -175,7 +181,9 @@ export function GameWorld({
     );
   }
   const initialSave = initialSaveRef.current;
-  const currentMapId = initialSave.mapId ?? DEFAULT_MAP_ID;
+  const [currentMapId, setCurrentMapId] = useState<MapId>(
+    () => initialSave.mapId ?? DEFAULT_MAP_ID,
+  );
   const currentMapDef = getMapDefinition(currentMapId);
   const currentMapNpcs = getNpcsForMap(currentMapId);
 
@@ -257,6 +265,7 @@ export function GameWorld({
   const [levelUpModalData, setLevelUpModalData] = useState<LevelUpEventData | null>(
     null,
   );
+  const [mapFadePhase, setMapFadePhase] = useState<'idle' | 'out' | 'in'>('idle');
 
   const academyBonusXp =
     learningProgress.earnedLearningXp +
@@ -299,6 +308,11 @@ export function GameWorld({
   const lastDustAtRef = useRef<number>(0);
   const rewardSeqRef = useRef<number>(0);
   const rewardTimeoutsRef = useRef<number[]>([]);
+  const currentMapIdRef = useRef<MapId>(currentMapId);
+  currentMapIdRef.current = currentMapId;
+  const portalWarpCooldownUntilRef = useRef<number>(0);
+  const isWarpingRef = useRef<boolean>(false);
+  const warpTimeoutsRef = useRef<number[]>([]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -313,13 +327,17 @@ export function GameWorld({
   const nearbyMonster = findNearestMonsterSpawn(playerPos.x, playerPos.y, currentMapId);
   const nearbyMonsterRef = useRef<MonsterDefinition | null>(nearbyMonster);
   nearbyMonsterRef.current = nearbyMonster;
+  const nearbyPortal = findNearestPortal(playerPos.x, playerPos.y, currentMapId);
+  const nearbyPortalRef = useRef<MapPortal | null>(nearbyPortal);
+  nearbyPortalRef.current = nearbyPortal;
   activeNpcRef.current = activeNpc;
   isDialogueOpenRef.current =
     activeNpc !== null ||
     statusOpen ||
     encounterModalOpen ||
     rewardModalData !== null ||
-    levelUpModalData !== null;
+    levelUpModalData !== null ||
+    isWarpingRef.current;
 
   const showQuickNotice = useCallback((msg: string) => {
     setSaveNotice(msg);
@@ -381,6 +399,7 @@ export function GameWorld({
     (
       mode: 'auto' | 'manual',
       overrides?: {
+        mapId?: MapId;
         position?: WorldPositionState;
         talkedNpcIds?: NpcId[];
         xp?: number;
@@ -388,6 +407,7 @@ export function GameWorld({
         mp?: number;
       },
     ) => {
+      const targetMapId = overrides?.mapId ?? currentMapIdRef.current;
       const targetPos = overrides?.position ?? posRef.current;
       const targetTalked = overrides?.talkedNpcIds ?? talkedNpcIdsRef.current;
       const targetWorldXp = overrides?.xp ?? xpRef.current;
@@ -402,7 +422,7 @@ export function GameWorld({
 
       const saved = saveWorldSaveState({
         version: 1,
-        mapId: currentMapId,
+        mapId: targetMapId,
         characterId: character.characterId,
         callsign: character.callsign,
         classId: character.classId,
@@ -434,7 +454,7 @@ export function GameWorld({
         saveClearTimeoutRef.current = window.setTimeout(() => setSaveNotice(''), 2600);
       }
     },
-    [character.callsign, character.characterId, character.classId, currentMapId, onStepSound],
+    [character.callsign, character.characterId, character.classId, onStepSound],
   );
 
   const handleToggleMiniMap = useCallback(() => {
@@ -692,11 +712,11 @@ export function GameWorld({
       } else if (reason === 'house_door') {
         setBumpNotice('ประตูอาคารปิดอยู่');
       } else if (reason === 'tree') {
-        setBumpNotice('แนวป่าทึบล้อมรอบหมู่บ้าน');
+        setBumpNotice('แนวป่าทึบไม่สามารถเดินผ่านได้');
       } else if (reason === 'npc') {
         setBumpNotice('มี NPC ยืนอยู่ตรงนี้ กดปุ่ม "พูดคุย" ได้เลย');
       } else if (reason === 'boundary') {
-        setBumpNotice('สุดขอบเขตแผนที่หมู่บ้านแล้ว');
+        setBumpNotice('สุดขอบเขตแผนที่แล้ว');
       }
 
       if (bumpClearTimeoutRef.current) {
@@ -717,6 +737,75 @@ export function GameWorld({
     touchVecRef.current = vec;
     setTouchVector(vec);
   }, []);
+
+  const handleUsePortal = useCallback(
+    (portal: MapPortal) => {
+      const now = performance.now();
+      if (
+        isWarpingRef.current ||
+        isDialogueOpenRef.current ||
+        now < portalWarpCooldownUntilRef.current
+      ) {
+        return;
+      }
+
+      const dist = Math.hypot(posRef.current.x - portal.x, posRef.current.y - portal.y);
+      if (dist > PORTAL_INTERACT_RADIUS + 0.35) {
+        onBumpSound();
+        showQuickNotice(`อยู่ไกลจากจุดวาร์ป "${portal.labelThai}" กรุณาเดินเข้าไปใกล้ขึ้น`);
+        return;
+      }
+
+      isWarpingRef.current = true;
+      isDialogueOpenRef.current = true;
+      portalWarpCooldownUntilRef.current = now + 950;
+      onStepSound();
+      setQuickMenuOpen(false);
+      setSystemMenuOpen(false);
+      setBumpNotice('');
+      setStepDust(null);
+      pressedKeysRef.current.clear();
+      touchVecRef.current = {dx: 0, dy: 0};
+      setTouchVector({dx: 0, dy: 0});
+      setActiveVector({dx: 0, dy: 0});
+      setMapFadePhase('out');
+
+      const swapTid = window.setTimeout(() => {
+        if (!isMountedRef.current) return;
+        const destDef = getMapDefinition(portal.targetMapId);
+        const clamped = clampPositionToMap(portal.targetX, portal.targetY, destDef.id);
+        const safeCoords = canOccupyPosition(clamped.x, clamped.y, destDef.id)
+          ? clamped
+          : {x: destDef.defaultSpawn.x, y: destDef.defaultSpawn.y};
+        const destPos: WorldPositionState = {
+          x: safeCoords.x,
+          y: safeCoords.y,
+          direction: portal.targetDirection,
+        };
+
+        currentMapIdRef.current = destDef.id;
+        posRef.current = destPos;
+        setCurrentMapId(destDef.id);
+        setPlayerPos(destPos);
+        worldMapRef.current?.syncPlayerPosition(destPos);
+        persistWorldSave('auto', {mapId: destDef.id, position: destPos});
+        setMapFadePhase('in');
+        showQuickNotice(`เข้าสู่${destDef.nameThai}`);
+      }, 160);
+
+      const doneTid = window.setTimeout(() => {
+        if (!isMountedRef.current) return;
+        setMapFadePhase('idle');
+        isWarpingRef.current = false;
+        isDialogueOpenRef.current =
+          activeNpcRef.current !== null || statusOpen || encounterModalOpen;
+        portalWarpCooldownUntilRef.current = performance.now() + 600;
+      }, 340);
+
+      warpTimeoutsRef.current.push(swapTid, doneTid);
+    },
+    [encounterModalOpen, onBumpSound, onStepSound, persistWorldSave, showQuickNotice, statusOpen],
+  );
 
   // Keyboard listener tracking multi-key holds for diagonal movement + talk shortcut
   useEffect(() => {
@@ -750,6 +839,11 @@ export function GameWorld({
         if (nearbyNpcRef.current) {
           e.preventDefault();
           handleOpenDialogue(nearbyNpcRef.current);
+          return;
+        }
+        if (nearbyPortalRef.current) {
+          e.preventDefault();
+          handleUsePortal(nearbyPortalRef.current);
           return;
         }
         if (nearbyMonsterRef.current) {
@@ -789,7 +883,7 @@ export function GameWorld({
       window.removeEventListener('blur', handleBlurOrHide);
       document.removeEventListener('visibilitychange', handleBlurOrHide);
     };
-  }, [handleOpenDialogue, onOpenBattle, persistWorldSave]);
+  }, [handleOpenDialogue, handleUsePortal, onOpenBattle, persistWorldSave]);
 
   // Smooth 60fps Delta-Time Movement + Collision Resolution Loop
   useEffect(() => {
@@ -821,18 +915,20 @@ export function GameWorld({
         const nextDir = getFacingDirection(rawDx, rawDy, cur.direction);
         const stepDist = MOVE_SPEED_TILES_PER_SEC * dtSec;
 
+        const activeMapId = currentMapIdRef.current;
         const resolved = resolveWorldMovement(
           cur.x,
           cur.y,
           rawDx,
           rawDy,
           stepDist,
-          currentMapId,
+          activeMapId,
         );
 
         if (resolved.movedDist > 0.0001 || nextDir !== cur.direction) {
           const prevNpcId = nearbyNpcRef.current?.id ?? null;
           const prevMonsterId = nearbyMonsterRef.current?.id ?? null;
+          const prevPortalId = nearbyPortalRef.current?.id ?? null;
           const updated: WorldPositionState = {
             x: resolved.x,
             y: resolved.y,
@@ -844,11 +940,15 @@ export function GameWorld({
           worldMapRef.current?.syncPlayerPosition(updated);
 
           const nextNpcId =
-            findNearestInteractableNpc(updated.x, updated.y, currentMapId)?.id ?? null;
+            findNearestInteractableNpc(updated.x, updated.y, activeMapId)?.id ?? null;
           const nextMonsterId =
-            findNearestMonsterSpawn(updated.x, updated.y, currentMapId)?.id ?? null;
+            findNearestMonsterSpawn(updated.x, updated.y, activeMapId)?.id ?? null;
+          const nextPortalId =
+            findNearestPortal(updated.x, updated.y, activeMapId)?.id ?? null;
           const interactionChanged =
-            nextNpcId !== prevNpcId || nextMonsterId !== prevMonsterId;
+            nextNpcId !== prevNpcId ||
+            nextMonsterId !== prevMonsterId ||
+            nextPortalId !== prevPortalId;
 
           if (
             interactionChanged ||
@@ -912,10 +1012,11 @@ export function GameWorld({
       window.removeEventListener('beforeunload', handleBeforeExit);
       persistWorldSave('auto');
     };
-  }, [currentMapId, onStepSound, persistWorldSave, showCollisionHint]);
+  }, [onStepSound, persistWorldSave, showCollisionHint]);
 
   useEffect(() => {
     const pendingRewards = rewardTimeoutsRef.current;
+    const pendingWarps = warpTimeoutsRef.current;
     return () => {
       if (bumpClearTimeoutRef.current) {
         window.clearTimeout(bumpClearTimeoutRef.current);
@@ -924,6 +1025,9 @@ export function GameWorld({
         window.clearTimeout(saveClearTimeoutRef.current);
       }
       for (const tid of pendingRewards) {
+        window.clearTimeout(tid);
+      }
+      for (const tid of pendingWarps) {
         window.clearTimeout(tid);
       }
     };
@@ -938,7 +1042,8 @@ export function GameWorld({
   };
 
   const isDialogueOpen = activeNpc !== null;
-  const isUiLocked = isDialogueOpen || statusOpen || encounterModalOpen;
+  const isUiLocked =
+    isDialogueOpen || statusOpen || encounterModalOpen || mapFadePhase !== 'idle';
   const isMoving = !isUiLocked && (activeVector.dx !== 0 || activeVector.dy !== 0);
   const zoneLabel = getZoneLabelAt(playerPos.x, playerPos.y, currentMapId);
 
@@ -1262,6 +1367,10 @@ export function GameWorld({
       handleOpenDialogue(nearbyNpc);
       return;
     }
+    if (nearbyPortal) {
+      handleUsePortal(nearbyPortal);
+      return;
+    }
     if (nearbyMonster) {
       onStepSound();
       stopMovementInputs();
@@ -1270,14 +1379,15 @@ export function GameWorld({
       return;
     }
     onBumpSound();
-    showQuickNotice('อยู่ไกลจาก NPC หรือมอนสเตอร์ กรุณาเดินเข้าไปใกล้แล้วแตะ "โต้ตอบ"');
+    showQuickNotice('อยู่ไกลจาก NPC จุดวาร์ป หรือมอนสเตอร์ กรุณาเดินเข้าไปใกล้แล้วแตะ "โต้ตอบ"');
   };
 
-  const canInteractNow = nearbyNpc !== null || nearbyMonster !== null;
+  const canInteractNow =
+    nearbyNpc !== null || nearbyPortal !== null || nearbyMonster !== null;
 
   return (
     <section
-      aria-label="หน้าจอเกม EduSpace RPG หมู่บ้านเริ่มต้น"
+      aria-label={`หน้าจอเกม EduSpace RPG ${currentMapDef.nameThai}`}
       className="py-2 sm:py-4 lg:py-5 [@media(orientation:landscape)_and_(max-height:560px)]:py-0 landscape-cockpit-viewport [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:overflow-hidden [@media(orientation:landscape)_and_(max-height:560px)]:bg-[#0A0D1B]"
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-2.5 sm:space-y-3 [@media(orientation:landscape)_and_(max-height:560px)]:max-w-none [@media(orientation:landscape)_and_(max-height:560px)]:w-full [@media(orientation:landscape)_and_(max-height:560px)]:h-full [@media(orientation:landscape)_and_(max-height:560px)]:pl-[max(0.375rem,var(--safe-left))] [@media(orientation:landscape)_and_(max-height:560px)]:pr-[max(0.375rem,var(--safe-right))] [@media(orientation:landscape)_and_(max-height:560px)]:pt-[max(0.25rem,var(--safe-top))] [@media(orientation:landscape)_and_(max-height:560px)]:pb-[max(0.25rem,var(--safe-bottom))] [@media(orientation:landscape)_and_(max-height:560px)]:flex [@media(orientation:landscape)_and_(max-height:560px)]:flex-col [@media(orientation:landscape)_and_(max-height:560px)]:gap-1 [@media(orientation:landscape)_and_(max-height:560px)]:space-y-0">
@@ -1571,8 +1681,18 @@ export function GameWorld({
                 persistWorldSave('auto');
                 onOpenBattle(monster.id);
               }}
+              nearbyPortalId={nearbyPortal?.id ?? null}
+              onUsePortal={handleUsePortal}
               rewardPopups={rewardPopups}
               stepDust={stepDust}
+            />
+
+            {/* Short Non-Blocking Map Warp Fade Transition (~340ms total) */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 z-50 bg-[#070B16] transition-opacity duration-200 ${
+                mapFadePhase === 'out' ? 'opacity-100' : 'opacity-0'
+              }`}
             />
 
             {/* Show HUD Restore Button when player hides Top HUD */}
@@ -1616,7 +1736,7 @@ export function GameWorld({
             />
 
             {/* Compact Save/Action/Collision Toast Overlay (Non-blocking top-left edge) */}
-            {(saveNotice || (bumpNotice && !nearbyNpc && !nearbyMonster)) && !isUiLocked && (
+            {(saveNotice || (bumpNotice && !nearbyNpc && !nearbyPortal && !nearbyMonster)) && !isUiLocked && (
               <div
                 role="status"
                 className={`flex items-center gap-1.5 absolute ${
@@ -1705,9 +1825,11 @@ export function GameWorld({
                   aria-label={
                     nearbyNpc
                       ? `โต้ตอบ ${nearbyNpc.name}`
-                      : nearbyMonster
-                        ? `ต่อสู้ ${nearbyMonster.nameThai}`
-                        : 'โต้ตอบ'
+                      : nearbyPortal
+                        ? nearbyPortal.labelThai
+                        : nearbyMonster
+                          ? `ต่อสู้ ${nearbyMonster.nameThai}`
+                          : 'โต้ตอบ'
                   }
                   onPointerDown={(e) => {
                     if (isUiLocked || isDialogueOpenRef.current) return;
@@ -1807,7 +1929,20 @@ export function GameWorld({
               </div>
             )}
 
-            {!nearbyNpc && nearbyMonster && !isUiLocked && (
+            {!nearbyNpc && nearbyPortal && !isUiLocked && (
+              <div className="[@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30">
+                <button
+                  type="button"
+                  onClick={() => handleUsePortal(nearbyPortal)}
+                  className="pixel-btn-primary inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold shadow-xl whitespace-nowrap cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>{nearbyPortal.labelThai}</span>
+                </button>
+              </div>
+            )}
+
+            {!nearbyNpc && !nearbyPortal && nearbyMonster && !isUiLocked && (
               <div className="[@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30">
                 <button
                   type="button"
@@ -1824,7 +1959,7 @@ export function GameWorld({
             )}
 
             {/* Portrait / Desktop Collision Feedback Strip */}
-            {bumpNotice && !nearbyNpc && !nearbyMonster && !isUiLocked && (
+            {bumpNotice && !nearbyNpc && !nearbyPortal && !nearbyMonster && !isUiLocked && (
               <div className="[@media(orientation:landscape)_and_(max-height:560px)]:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 bg-[#0D1021]/95 border-2 border-[#F5B82E] text-xs text-[#FDE68A] whitespace-nowrap shadow-lg">
                 {bumpNotice}
               </div>

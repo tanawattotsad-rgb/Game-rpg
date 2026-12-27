@@ -203,6 +203,25 @@ export function MiniMap({
             </g>
           ))}
 
+          {/* Portal Warp Markers (Distinct Diamond Shape) */}
+          {mapDef.portals.map((portal) => {
+            const cx = portal.x + 0.5;
+            const cy = portal.y + 0.5;
+            const accent = mapDef.theme?.portalAccentHex ?? '#2EE59D';
+            return (
+              <g key={portal.id}>
+                <polygon
+                  points={`${cx},${cy - 0.62} ${cx + 0.62},${cy} ${cx},${cy + 0.62} ${cx - 0.62},${cy}`}
+                  fill="#0D1021"
+                />
+                <polygon
+                  points={`${cx},${cy - 0.42} ${cx + 0.42},${cy} ${cx},${cy + 0.42} ${cx - 0.42},${cy}`}
+                  fill={accent}
+                />
+              </g>
+            );
+          })}
+
           {/* Real-Time Player Marker */}
           <g>
             <rect
@@ -230,14 +249,35 @@ export function MiniMap({
             <span className="w-2 h-2 bg-[#2EE59D] border border-white shrink-0" />
             <span className="truncate">ผู้เล่น</span>
           </div>
+          {mapNpcs.length > 0 ? (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="w-2 h-2 bg-[#F5B82E] shrink-0" />
+              <span className="truncate">NPC</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="w-2 h-2 bg-[#14452B] shrink-0" />
+              <span className="truncate">ต้นไม้</span>
+            </div>
+          )}
           <div className="flex items-center gap-1 min-w-0">
-            <span className="w-2 h-2 bg-[#F5B82E] shrink-0" />
-            <span className="truncate">NPC</span>
+            <span
+              className="w-2 h-2 rotate-45 border border-[#0D1021] shrink-0"
+              style={{backgroundColor: mapDef.theme?.portalAccentHex ?? '#2EE59D'}}
+            />
+            <span className="truncate">วาร์ป</span>
           </div>
-          <div className="flex items-center gap-1 min-w-0">
-            <span className="w-2 h-2 bg-[#B83B3B] shrink-0" />
-            <span className="truncate">บ้าน</span>
-          </div>
+          {mapDef.id === 'starter_village' ? (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="w-2 h-2 bg-[#B83B3B] shrink-0" />
+              <span className="truncate">บ้าน</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="w-2 h-2 bg-[#4BAE5A] shrink-0" />
+              <span className="truncate">ทุ่งหญ้า</span>
+            </div>
+          )}
           <div className="flex items-center gap-1 min-w-0">
             <span className="w-2 h-2 bg-[#1D67C2] shrink-0" />
             <span className="truncate">แม่น้ำ</span>
@@ -245,10 +285,6 @@ export function MiniMap({
           <div className="flex items-center gap-1 min-w-0">
             <span className="w-2 h-2 bg-[#F59E0B] shrink-0" />
             <span className="truncate">สะพาน</span>
-          </div>
-          <div className="flex items-center gap-1 min-w-0">
-            <span className="w-2 h-2 bg-[#14452B] shrink-0" />
-            <span className="truncate">ต้นไม้</span>
           </div>
         </div>
       )}

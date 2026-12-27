@@ -7,7 +7,7 @@ import {
   WORLD_COLS,
   WORLD_ROWS,
 } from '../../data/worldMapData';
-import type {MapId} from '../../types/rpg';
+import type {MapId, MapThemeConfig} from '../../types/rpg';
 
 /**
  * Shared Y-sorting scale for all 2.5D actors (Player, NPCs, Monsters, Trees, Props).
@@ -121,6 +121,43 @@ export const WORLD_DECOR_PROPS: WorldPropDef[] = [
   {id: 'peb-3', kind: 'pebbles', x: 16.8, y: 11.2, groundOnly: true},
 ];
 
+/**
+ * Hand-placed 2.5D decorative props specifically for Emerald Forest (28x20).
+ * Strictly isolated from Starter Village so zero village props bleed across maps.
+ */
+export const EMERALD_FOREST_DECOR_PROPS: WorldPropDef[] = [
+  // Stream lilypads tucked inside the forest brook (cols 18..19)
+  {id: 'ef-lily-1', kind: 'lilypad', x: 18.08, y: 2.3, groundOnly: true},
+  {id: 'ef-lily-2', kind: 'lilypad', x: 19.04, y: 9.2, groundOnly: true},
+  {id: 'ef-lily-3', kind: 'lilypad', x: 18.12, y: 16.1, groundOnly: true},
+
+  // West forest gate signpost & soft lantern marking return portal clearly
+  {id: 'ef-sign-west', kind: 'signpost', x: 3.1, y: 8.85},
+  {id: 'ef-lantern-gate', kind: 'lantern', x: 3.15, y: 11.18},
+
+  // Bridge marker lanterns guiding player across north & south wooden bridges
+  {id: 'ef-lantern-nb-w', kind: 'lantern', x: 17.05, y: 5.05},
+  {id: 'ef-lantern-sb-w', kind: 'lantern', x: 17.05, y: 12.05},
+
+  // Mossy boulders & forest bushes framing clearings
+  {id: 'ef-boulder-nw', kind: 'boulder', x: 6.08, y: 3.12},
+  {id: 'ef-boulder-glade', kind: 'boulder', x: 15.1, y: 7.12},
+  {id: 'ef-boulder-east', kind: 'boulder', x: 24.05, y: 4.18},
+  {id: 'ef-boulder-se', kind: 'boulder', x: 24.1, y: 16.05},
+  {id: 'ef-bush-1', kind: 'bush', x: 8.1, y: 14.08},
+  {id: 'ef-bush-2', kind: 'bush', x: 13.05, y: 15.02},
+  {id: 'ef-bush-3', kind: 'bush', x: 22.95, y: 9.1},
+  {id: 'ef-bush-4', kind: 'bush', x: 23.85, y: 11.95},
+
+  // Subtle ground tufts & pebbles below actors
+  {id: 'ef-tuft-1', kind: 'tuft', x: 7.4, y: 8.2, groundOnly: true},
+  {id: 'ef-tuft-2', kind: 'tuft', x: 11.8, y: 7.4, groundOnly: true},
+  {id: 'ef-tuft-3', kind: 'tuft', x: 14.4, y: 11.2, groundOnly: true},
+  {id: 'ef-tuft-4', kind: 'tuft', x: 22.2, y: 7.6, groundOnly: true},
+  {id: 'ef-peb-1', kind: 'pebbles', x: 9.2, y: 10.6, groundOnly: true},
+  {id: 'ef-peb-2', kind: 'pebbles', x: 15.6, y: 13.2, groundOnly: true},
+];
+
 interface InteriorTreeAnchor {
   x: number;
   y: number;
@@ -219,7 +256,7 @@ export const WorldGroundShadows = memo(function WorldGroundShadows({
         </div>
       ))}
 
-      {/* Zone Atmosphere Light Pools (warm hearth near Forge, sunlit plaza, cool forest rim) */}
+      {/* Zone Atmosphere Light Pools — strictly scoped per map */}
       {mapDef.id === 'starter_village' && (
         <>
           <div
@@ -242,6 +279,47 @@ export const WorldGroundShadows = memo(function WorldGroundShadows({
               height: `${5.2 * TILE_PIXEL_SIZE}px`,
               background:
                 'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.11) 0%, rgba(254, 240, 138, 0) 72%)',
+            }}
+          />
+        </>
+      )}
+
+      {mapDef.id === 'emerald_forest' && (
+        <>
+          {/* Central mossy sunlit glade */}
+          <div
+            className="absolute"
+            style={{
+              left: `${9.2 * TILE_PIXEL_SIZE}px`,
+              top: `${6.8 * TILE_PIXEL_SIZE}px`,
+              width: `${7.8 * TILE_PIXEL_SIZE}px`,
+              height: `${6.4 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(110, 231, 183, 0.18) 0%, rgba(52, 211, 153, 0.08) 48%, rgba(16, 185, 129, 0) 74%)',
+            }}
+          />
+          {/* Eastern sanctuary emerald glow */}
+          <div
+            className="absolute"
+            style={{
+              left: `${20.8 * TILE_PIXEL_SIZE}px`,
+              top: `${6.4 * TILE_PIXEL_SIZE}px`,
+              width: `${5.4 * TILE_PIXEL_SIZE}px`,
+              height: `${6.8 * TILE_PIXEL_SIZE}px`,
+              background:
+                'radial-gradient(ellipse at center, rgba(52, 211, 153, 0.16) 0%, rgba(16, 185, 129, 0) 72%)',
+            }}
+          />
+          {/* Soft mist glow hugging the forest stream */}
+          <div
+            className="absolute"
+            style={{
+              left: `${17.1 * TILE_PIXEL_SIZE}px`,
+              top: `${1.5 * TILE_PIXEL_SIZE}px`,
+              width: `${3.8 * TILE_PIXEL_SIZE}px`,
+              height: `${17 * TILE_PIXEL_SIZE}px`,
+              background:
+                'linear-gradient(90deg, rgba(16, 185, 129, 0) 0%, rgba(110, 231, 183, 0.08) 50%, rgba(16, 185, 129, 0) 100%)',
             }}
           />
         </>
@@ -537,13 +615,20 @@ export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
   mapId?: MapId;
 }) {
   const mapDef = getMapDefinition(mapId);
-  if (mapDef.id !== 'starter_village') {
+  const propsForMap =
+    mapDef.id === 'starter_village'
+      ? WORLD_DECOR_PROPS
+      : mapDef.id === 'emerald_forest'
+        ? EMERALD_FOREST_DECOR_PROPS
+        : [];
+
+  if (propsForMap.length === 0) {
     return null;
   }
 
   return (
     <div className="pointer-events-none" aria-hidden="true">
-      {WORLD_DECOR_PROPS.map((prop) => {
+      {propsForMap.map((prop) => {
         const size =
           prop.kind === 'lantern'
             ? 32
@@ -554,6 +639,10 @@ export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
                 : 34;
         const leftPx = prop.x * TILE_PIXEL_SIZE + (TILE_PIXEL_SIZE - size) / 2;
         const topPx = prop.y * TILE_PIXEL_SIZE + (TILE_PIXEL_SIZE - size) * 0.85;
+        const lanternGlowBg =
+          mapDef.id === 'emerald_forest'
+            ? 'radial-gradient(ellipse at center, rgba(110, 231, 183, 0.28) 0%, rgba(110, 231, 183, 0) 70%)'
+            : 'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.28) 0%, rgba(254, 240, 138, 0) 70%)';
 
         return (
           <div
@@ -570,10 +659,7 @@ export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
             {prop.kind === 'lantern' && (
               <div
                 className="absolute -bottom-2 -left-4 w-16 h-8 pointer-events-none"
-                style={{
-                  background:
-                    'radial-gradient(ellipse at center, rgba(254, 240, 138, 0.28) 0%, rgba(254, 240, 138, 0) 70%)',
-                }}
+                style={{background: lanternGlowBg}}
               />
             )}
             <WorldPropSprite kind={prop.kind} />
@@ -591,17 +677,24 @@ export const WorldDecorPropsLayer = memo(function WorldDecorPropsLayer({
 export const ParallaxFarBackdrop = memo(function ParallaxFarBackdrop({
   farRef,
   midRef,
+  theme,
 }: {
   farRef: React.RefObject<HTMLDivElement | null>;
   midRef: React.RefObject<HTMLDivElement | null>;
+  theme?: MapThemeConfig;
 }) {
+  const skyBg =
+    theme?.skyGradient ??
+    'linear-gradient(180deg, #0B1228 0%, #14224A 38%, #1C3566 68%, #153129 100%)';
+  const mountainColor = theme?.mountainColor ?? '#172A4F';
+  const hillFarColor = theme?.hillFarColor ?? '#143B2E';
+  const hillNearColor = theme?.hillNearColor ?? '#112E24';
+  const starColor = theme?.particleKind === 'fireflies' ? '#6EE7B7' : '#FEF08A';
+
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
-      style={{
-        background:
-          'linear-gradient(180deg, #0B1228 0%, #14224A 38%, #1C3566 68%, #153129 100%)',
-      }}
+      style={{background: skyBg}}
       aria-hidden="true"
     >
       {/* Distant Twinkling Stars */}
@@ -616,8 +709,8 @@ export const ParallaxFarBackdrop = memo(function ParallaxFarBackdrop({
         ].map((star, idx) => (
           <span
             key={idx}
-            className="absolute w-1 h-1 bg-[#FEF08A]"
-            style={{left: star.left, top: star.top}}
+            className="absolute w-1 h-1"
+            style={{left: star.left, top: star.top, backgroundColor: starColor}}
           />
         ))}
       </div>
@@ -634,18 +727,18 @@ export const ParallaxFarBackdrop = memo(function ParallaxFarBackdrop({
           shapeRendering="crispEdges"
         >
           {/* Stepped Pixel Clouds */}
-          <rect x="64" y="28" width="52" height="10" fill="#2A447B" />
-          <rect x="78" y="20" width="28" height="8" fill="#3B5B9C" />
-          <rect x="290" y="34" width="64" height="10" fill="#2A447B" />
-          <rect x="308" y="26" width="32" height="8" fill="#3B5B9C" />
-          <rect x="498" y="22" width="58" height="10" fill="#2A447B" />
-          <rect x="514" y="14" width="28" height="8" fill="#3B5B9C" />
+          <rect x="64" y="28" width="52" height="10" fill={theme?.particleKind === 'fireflies' ? '#134E3A' : '#2A447B'} />
+          <rect x="78" y="20" width="28" height="8" fill={theme?.particleKind === 'fireflies' ? '#1E6B50' : '#3B5B9C'} />
+          <rect x="290" y="34" width="64" height="10" fill={theme?.particleKind === 'fireflies' ? '#134E3A' : '#2A447B'} />
+          <rect x="308" y="26" width="32" height="8" fill={theme?.particleKind === 'fireflies' ? '#1E6B50' : '#3B5B9C'} />
+          <rect x="498" y="22" width="58" height="10" fill={theme?.particleKind === 'fireflies' ? '#134E3A' : '#2A447B'} />
+          <rect x="514" y="14" width="28" height="8" fill={theme?.particleKind === 'fireflies' ? '#1E6B50' : '#3B5B9C'} />
 
           {/* Far Mountain Range Silhouettes */}
-          <polygon points="0,220 0,130 58,86 122,128 190,74 268,126 338,88 412,130 492,68 564,122 640,94 640,220" fill="#172A4F" />
-          {/* Snow highlights */}
-          <polygon points="190,74 172,94 190,90 208,96" fill="#93C5FD" opacity="0.45" />
-          <polygon points="492,68 474,90 494,86 510,92" fill="#93C5FD" opacity="0.45" />
+          <polygon points="0,220 0,130 58,86 122,128 190,74 268,126 338,88 412,130 492,68 564,122 640,94 640,220" fill={mountainColor} />
+          {/* Snow / canopy mist highlights */}
+          <polygon points="190,74 172,94 190,90 208,96" fill={theme?.particleKind === 'fireflies' ? '#6EE7B7' : '#93C5FD'} opacity="0.32" />
+          <polygon points="492,68 474,90 494,86 510,92" fill={theme?.particleKind === 'fireflies' ? '#6EE7B7' : '#93C5FD'} opacity="0.32" />
         </svg>
       </div>
 
@@ -662,11 +755,11 @@ export const ParallaxFarBackdrop = memo(function ParallaxFarBackdrop({
         >
           <polygon
             points="0,220 0,152 46,136 108,150 172,128 242,148 310,134 388,154 456,130 532,148 594,132 640,146 640,220"
-            fill="#143B2E"
+            fill={hillFarColor}
           />
           <polygon
             points="0,220 0,174 88,158 184,172 288,156 392,174 496,158 640,172 640,220"
-            fill="#112E24"
+            fill={hillNearColor}
           />
         </svg>
       </div>
@@ -680,22 +773,33 @@ export const ParallaxFarBackdrop = memo(function ParallaxFarBackdrop({
  */
 export const ParallaxForegroundOverlay = memo(function ParallaxForegroundOverlay({
   fgRef,
+  theme,
 }: {
   fgRef: React.RefObject<HTMLDivElement | null>;
+  theme?: MapThemeConfig;
 }) {
+  const canopyColor = theme?.canopySilhouetteColor ?? '#0B2A1E';
+  const beamColor = theme?.sunbeamColor ?? '#FEF08A';
+  const beamOpacity = theme?.sunbeamOpacity ?? 0.1;
+  const ambientTint = theme?.ambientTint ?? 'rgba(254, 240, 138, 0.04)';
+  const isForest = theme?.particleKind === 'fireflies';
+
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       style={{zIndex: 560}}
       aria-hidden="true"
     >
-      {/* Subtle Top Atmospheric Sky-Wash & Soft Corner Depth Vignette */}
+      {/* Subtle Top Atmospheric Sky-Wash, Map Ambient Tint & Soft Corner Depth Vignette */}
       <div
         className="absolute inset-0"
         style={{
-          background:
-            'linear-gradient(180deg, rgba(16, 28, 62, 0.22) 0%, rgba(16, 28, 62, 0) 20%, rgba(8, 13, 24, 0) 82%, rgba(7, 11, 22, 0.26) 100%)',
-          boxShadow: 'inset 0 0 46px rgba(7, 11, 22, 0.42)',
+          background: isForest
+            ? `linear-gradient(180deg, rgba(6, 36, 26, 0.28) 0%, ${ambientTint} 28%, rgba(6, 28, 22, 0.04) 80%, rgba(4, 18, 14, 0.34) 100%)`
+            : `linear-gradient(180deg, rgba(16, 28, 62, 0.22) 0%, ${ambientTint} 24%, rgba(8, 13, 24, 0) 82%, rgba(7, 11, 22, 0.26) 100%)`,
+          boxShadow: isForest
+            ? 'inset 0 0 58px rgba(4, 20, 16, 0.5)'
+            : 'inset 0 0 46px rgba(7, 11, 22, 0.42)',
         }}
       />
 
@@ -710,10 +814,10 @@ export const ParallaxForegroundOverlay = memo(function ParallaxForegroundOverlay
           className="absolute top-6 left-6 w-20 h-12 opacity-60"
           shapeRendering="crispEdges"
         >
-          <rect x="0" y="0" width="38" height="12" fill="#0B2A1E" />
-          <rect x="0" y="12" width="24" height="10" fill="#0B2A1E" />
-          <rect x="4" y="10" width="14" height="6" fill="#13422E" />
-          <rect x="18" y="2" width="12" height="5" fill="#18523A" />
+          <rect x="0" y="0" width="38" height="12" fill={canopyColor} />
+          <rect x="0" y="12" width="24" height="10" fill={canopyColor} />
+          <rect x="4" y="10" width="14" height="6" fill={isForest ? '#0F4D36' : '#13422E'} />
+          <rect x="18" y="2" width="12" height="5" fill={isForest ? '#166B4A' : '#18523A'} />
         </svg>
 
         {/* Top-right overhanging pine cluster */}
@@ -723,26 +827,35 @@ export const ParallaxForegroundOverlay = memo(function ParallaxForegroundOverlay
           style={{transform: 'scaleX(-1)'}}
           shapeRendering="crispEdges"
         >
-          <rect x="0" y="0" width="34" height="11" fill="#0B2A1E" />
-          <rect x="0" y="11" width="20" height="9" fill="#0B2A1E" />
-          <rect x="6" y="4" width="14" height="5" fill="#18523A" />
+          <rect x="0" y="0" width="34" height="11" fill={canopyColor} />
+          <rect x="0" y="11" width="20" height="9" fill={canopyColor} />
+          <rect x="6" y="4" width="14" height="5" fill={isForest ? '#166B4A' : '#18523A'} />
         </svg>
 
-        {/* Warm diagonal sunlight shafts */}
+        {/* Diagonal sunlight / canopy shafts (compositor-only, non-blocking) */}
         <div
-          className="absolute -top-10 left-[18%] w-28 h-[135%] rotate-[18deg] opacity-10"
+          className="absolute -top-10 left-[18%] w-28 h-[135%] rotate-[18deg]"
           style={{
-            background:
-              'linear-gradient(180deg, #FEF08A 0%, rgba(254, 240, 138, 0.25) 45%, rgba(254, 240, 138, 0) 100%)',
+            opacity: beamOpacity,
+            background: `linear-gradient(180deg, ${beamColor} 0%, rgba(255,255,255,0) 100%)`,
           }}
         />
         <div
-          className="absolute -top-10 left-[54%] w-20 h-[135%] rotate-[18deg] opacity-[0.07]"
+          className="absolute -top-10 left-[54%] w-20 h-[135%] rotate-[18deg]"
           style={{
-            background:
-              'linear-gradient(180deg, #FDE68A 0%, rgba(253, 230, 138, 0.2) 50%, rgba(253, 230, 138, 0) 100%)',
+            opacity: beamOpacity * 0.7,
+            background: `linear-gradient(180deg, ${beamColor} 0%, rgba(255,255,255,0) 100%)`,
           }}
         />
+        {isForest && (
+          <div
+            className="absolute -top-10 left-[78%] w-24 h-[130%] rotate-[18deg]"
+            style={{
+              opacity: beamOpacity * 0.65,
+              background: `linear-gradient(180deg, ${beamColor} 0%, rgba(255,255,255,0) 100%)`,
+            }}
+          />
+        )}
       </div>
     </div>
   );

@@ -37,6 +37,7 @@ import {CHARACTER_CLASSES} from '../../data/landingData';
 import {canOccupyPosition, INITIAL_WORLD_POSITION} from '../../data/worldMapData';
 import type {
   CombatSaveData,
+  CraftingSaveData,
   EnhancementActionResult,
   EnhancementSaveData,
   GameItemDefinition,
@@ -57,7 +58,9 @@ import {
 import {PixelImage} from '../PixelArtIcons';
 import {ItemPixelSprite} from '../inventory/ItemPixelSprite';
 import {PixelCoinIcon} from '../quest/QuestIconSprite';
+import {CraftingPanel} from './CraftingPanel';
 
+type BlacksmithMode = 'enhance' | 'craft';
 type GearFilterScope = 'all' | 'equipped' | 'bag';
 type ForgeVisualPhase = 'idle' | 'forging' | 'success' | 'failure';
 
@@ -111,6 +114,10 @@ export function BlacksmithForgeView({
   const [enhancementSave, setEnhancementSave] = useState<EnhancementSaveData>(
     initialSnapshot.enhancementSave,
   );
+  const [craftingSave, setCraftingSave] = useState<CraftingSaveData>(
+    initialSnapshot.craftingSave,
+  );
+  const [forgeMode, setForgeMode] = useState<BlacksmithMode>('enhance');
   const [totalCombinedXp, setTotalCombinedXp] = useState<number>(
     initialSnapshot.totalCombinedXp,
   );
@@ -137,6 +144,7 @@ export function BlacksmithForgeView({
     setShopSave(snap.shopSave);
     setCombatSave(snap.combatSave);
     setEnhancementSave(snap.enhancementSave);
+    setCraftingSave(snap.craftingSave);
     setTotalCombinedXp(snap.totalCombinedXp);
     setInventorySave(snap.inventorySave);
     setSelectedItemId(null);
@@ -163,6 +171,7 @@ export function BlacksmithForgeView({
     shopSave,
     combatSave,
     enhancementSave,
+    craftingSave,
   );
 
   const effectiveStats = useMemo(
@@ -465,7 +474,63 @@ export function BlacksmithForgeView({
         </div>
       </header>
 
-      {/* Main Responsive Landscape Forge Cockpit */}
+      {/* Blacksmith Mode Switcher: Enhance vs Craft */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 pt-3">
+        <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#0D1021] border-2 border-[#27305F]">
+          <button
+            type="button"
+            onClick={() => {
+              onPlayClick();
+              setForgeMode('enhance');
+            }}
+            className={`min-h-[44px] px-3 py-2 border-2 font-thai text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              forgeMode === 'enhance'
+                ? 'bg-[#2C1B0D] border-[#F97316] text-[#FED7AA]'
+                : 'bg-[#141935] border-[#27305F] text-[#9AA6D6] hover:border-[#4B5B9C]'
+            }`}
+          >
+            <Flame className="w-4 h-4 shrink-0" />
+            <span>ตีบวกอุปกรณ์ (+0 ถึง +10)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onPlayClick();
+              setForgeMode('craft');
+            }}
+            className={`min-h-[44px] px-3 py-2 border-2 font-thai text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              forgeMode === 'craft'
+                ? 'bg-[#2B200B] border-[#F5B82E] text-[#FDE68A]'
+                : 'bg-[#141935] border-[#27305F] text-[#9AA6D6] hover:border-[#4B5B9C]'
+            }`}
+          >
+            <Hammer className="w-4 h-4 shrink-0" />
+            <span>คราฟต์ไอเทม / ชิ้นเซต (Crafting)</span>
+          </button>
+        </div>
+      </div>
+
+      {forgeMode === 'craft' ? (
+        <CraftingPanel
+          character={character}
+          questSave={questSave}
+          shopSave={shopSave}
+          combatSave={combatSave}
+          enhancementSave={enhancementSave}
+          craftingSave={craftingSave}
+          inventorySave={inventorySave}
+          playerGold={playerGold}
+          totalCombinedXp={totalCombinedXp}
+          onCraftCompleted={(res) => {
+            setCraftingSave(res.nextCraftingSave);
+            setInventorySave(res.nextInventory);
+          }}
+          onPlayClick={onPlayClick}
+          onPlaySuccess={onPlaySuccess}
+          onPlayError={onPlayError}
+        />
+      ) : (
+      /* Main Responsive Landscape Forge Cockpit */
       <div className="max-w-7xl mx-auto px-3 sm:px-5 pt-4 grid grid-cols-1 lg:grid-cols-12 [@media(orientation:landscape)_and_(max-height:560px)]:grid-cols-12 gap-4 items-start">
         {/* LEFT PANEL: Equipment Selection */}
         <div className="lg:col-span-5 [@media(orientation:landscape)_and_(max-height:560px)]:col-span-5 pixel-frame p-3 sm:p-4 bg-[#141935] space-y-3">
@@ -1084,6 +1149,7 @@ export function BlacksmithForgeView({
           </div>
         </div>
       </div>
+      )}
     </section>
   );
 }

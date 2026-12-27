@@ -1,10 +1,14 @@
-import {Eye, Plus, Shield, X} from 'lucide-react';
+import {Eye, Plus, Shield, Sparkles, X} from 'lucide-react';
 import {
   formatEnhancedItemName,
   getEffectiveItemStatBonuses,
   getEnhancementTierStyle,
   getItemEnhancementLevel,
 } from '../../data/enhancementData';
+import {
+  computeEquipmentSetBonuses,
+  getEquipmentSetsForItem,
+} from '../../data/equipmentSetData';
 import {
   EQUIPMENT_SLOTS,
   getItemDefinition,
@@ -35,6 +39,7 @@ export function EquipmentSlotsPanel({
   onSelectEmptySlot,
 }: EquipmentSlotsPanelProps) {
   const equippedCount = EQUIPMENT_SLOTS.filter((slot) => Boolean(equipped[slot.id])).length;
+  const setBonusResult = computeEquipmentSetBonuses(equipped);
 
   return (
     <div className="pixel-frame p-3.5 sm:p-5 [@media(orientation:landscape)_and_(max-height:560px)]:p-3 bg-[#12162F] space-y-3">
@@ -143,6 +148,11 @@ export function EquipmentSlotsPanel({
                       <div className="text-[10px] sm:text-[11px] text-[#2EE59D] font-pixel tabular-nums truncate">
                         {statTexts.join(' · ')}
                       </div>
+                      {getEquipmentSetsForItem(item.id).length > 0 && (
+                        <div className="text-[9px] font-pixel text-[#F5B82E] truncate">
+                          SET: {getEquipmentSetsForItem(item.id)[0].nameThai}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div className="text-[11px] text-[#6471A8] truncate">
@@ -190,6 +200,81 @@ export function EquipmentSlotsPanel({
           );
         })}
       </div>
+
+      {/* Phase 7.2: Equipment Set Bonuses Summary */}
+      {setBonusResult.activeSets.length > 0 && (
+        <div className="p-2.5 sm:p-3 bg-[#0D1021] border-2 border-[#F5B82E]/70 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-pixel text-[10px] text-[#F5B82E]">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>EQUIPMENT SET BONUSES</span>
+            </span>
+            {(setBonusResult.totalBonus.hp > 0 ||
+              setBonusResult.totalBonus.mp > 0 ||
+              setBonusResult.totalBonus.atk > 0 ||
+              setBonusResult.totalBonus.def > 0) && (
+              <span className="font-pixel text-[9px] text-[#2EE59D] tabular-nums">
+                {setBonusResult.totalBonus.hp > 0 ? `+${setBonusResult.totalBonus.hp} HP ` : ''}
+                {setBonusResult.totalBonus.mp > 0 ? `+${setBonusResult.totalBonus.mp} MP ` : ''}
+                {setBonusResult.totalBonus.atk > 0 ? `+${setBonusResult.totalBonus.atk} ATK ` : ''}
+                {setBonusResult.totalBonus.def > 0 ? `+${setBonusResult.totalBonus.def} DEF` : ''}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {setBonusResult.activeSets.map((entry) => {
+              const isAnyActive = entry.activeTiers.length > 0;
+              return (
+                <div
+                  key={entry.set.id}
+                  className="p-2 bg-[#141935] border flex flex-col gap-1"
+                  style={{
+                    borderColor: isAnyActive ? entry.set.accentHex : '#27305F',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="text-xs font-bold truncate"
+                      style={{
+                        color: isAnyActive ? entry.set.accentHex : '#CBD5E1',
+                      }}
+                    >
+                      {entry.set.nameThai}
+                    </span>
+                    <span className="font-pixel text-[10px] text-white tabular-nums shrink-0">
+                      {entry.equippedCount}/{entry.totalPieces} ชิ้น
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] font-pixel">
+                    {entry.set.tiers.map((tier) => {
+                      const unlocked = entry.equippedCount >= tier.requiredPieces;
+                      const parts = [
+                        tier.bonuses.hp > 0 ? `+${tier.bonuses.hp} HP` : '',
+                        tier.bonuses.mp > 0 ? `+${tier.bonuses.mp} MP` : '',
+                        tier.bonuses.atk > 0 ? `+${tier.bonuses.atk} ATK` : '',
+                        tier.bonuses.def > 0 ? `+${tier.bonuses.def} DEF` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
+                      return (
+                        <span
+                          key={tier.requiredPieces}
+                          className={
+                            unlocked ? 'text-[#2EE59D]' : 'text-[#64748B]'
+                          }
+                        >
+                          [{tier.labelThai}] {parts}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

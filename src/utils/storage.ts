@@ -4,6 +4,9 @@ import type {
   BattleCompletionRecord,
   CharacterClassId,
   CombatSaveData,
+  CraftingActionResult,
+  CraftingRecord,
+  CraftingSaveData,
   DungeonSaveData,
   EnhancementActionResult,
   EnhancementAttemptRecord,
@@ -39,6 +42,10 @@ import type {
   WorldSaveData,
 } from '../types/rpg';
 import {getMonsterById, MONSTERS} from '../data/combatData';
+import {
+  canCraftRecipe,
+  getCraftingRecipeById,
+} from '../data/craftingData';
 import {
   canUpgradeSkillNode,
   computeSkillPointSummary,
@@ -99,6 +106,7 @@ const SHOP_SAVE_KEY = 'eduspace_rpg_shop_v1';
 const COMBAT_SAVE_KEY = 'eduspace_rpg_combat_v1';
 const ENHANCEMENT_SAVE_KEY = 'eduspace_rpg_enhancement_v1';
 const SKILL_TREE_SAVE_KEY = 'eduspace_rpg_skill_tree_v1';
+const CRAFTING_SAVE_KEY = 'eduspace_rpg_crafting_v1';
 
 const VALID_CLASSES: CharacterClassId[] = ['warrior', 'mage', 'archer', 'healer'];
 const VALID_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
@@ -2374,16 +2382,45 @@ export function computePlayerGold(
   shopSave: ShopSaveData,
   combatSave?: CombatSaveData,
   enhancementSave?: EnhancementSaveData,
+  craftingSave?: CraftingSaveData,
 ): number {
   const combatGold = safeNonNegativeXp(combatSave?.totalCombatGoldEarned ?? 0);
   const enhancementGoldSpent = safeNonNegativeXp(
     enhancementSave?.totalGoldSpentOnEnhancement ?? 0,
   );
+  let craftingGoldSpent = safeNonNegativeXp(
+    craftingSave?.totalGoldSpentOnCrafting ?? 0,
+  );
+  if (craftingSave === undefined && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(CRAFTING_SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CraftingSaveData>;
+        if (
+          parsed &&
+          parsed.characterId === questSave?.characterId &&
+          parsed.classId === questSave?.classId &&
+          parsed.callsign === questSave?.callsign
+        ) {
+          craftingGoldSpent = safeNonNegativeXp(
+            parsed.totalGoldSpentOnCrafting ?? 0,
+          );
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
   const questGold = safeNonNegativeXp(questSave?.goldCoins ?? 0);
   const salesGold = safeNonNegativeXp(shopSave?.totalGoldEarnedFromSales ?? 0);
   const purchasesGold = safeNonNegativeXp(shopSave?.totalGoldSpentOnPurchases ?? 0);
   const rawBalance =
-    questGold + combatGold + salesGold - purchasesGold - enhancementGoldSpent;
+    questGold +
+    combatGold +
+    salesGold -
+    purchasesGold -
+    enhancementGoldSpent -
+    craftingGoldSpent;
   return Math.max(0, Math.floor(rawBalance));
 }
 
@@ -3939,6 +3976,321 @@ export function resetSkillTreeAndSave(
   );
 }
 
+// === PHASE 7.2: CRAFTING SYSTEM PERSISTENCE ===
+
+export function createDefaultCraftingSave(
+  character: SavedCharacterRecord,
+): CraftingSaveData {
+  return {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    totalCrafts: 0,
+    totalGoldSpentOnCrafting: 0,
+    processedTxIds: [],
+    history: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadCraftingSaveState(
+  character: SavedCharacterRecord,
+): CraftingSaveData {
+  const fallback = createDefaultCraftingSave(character);
+  try {
+    const raw = window.localStorage.getItem(CRAFTING_SAVE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<CraftingSaveData>;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    if (
+      parsed.characterId !== character.characterId ||
+      parsed.classId !== character.classId ||
+      parsed.callsign !== character.callsign
+    ) {
+      return fallback;
+    }
+
+    const processedTxIds = Array.isArray(parsed.processedTxIds)
+      ? Array.from(
+          new Set(
+            parsed.processedTxIds.filter(
+              (id): id is string => typeof id === 'string' && id.trim().length > 0,
+            ),
+          ),
+        ).slice(0, 200)
+      : [];
+
+    const history = Array.isArray(parsed.history)
+      ? parsed.history
+          .filter(
+            (rec): rec is CraftingRecord =>
+              Boolean(
+                rec &&
+                  typeof rec === 'object' &&
+                  typeof rec.recipeId === 'string' &&
+                  typeof rec.clientTxId === 'string' &&
+                  typeof rec.outputItemId === 'string',
+              ),
+          )
+          .slice(0, 60)
+      : [];
+
+    return {
+      version: 1,
+      characterId: character.characterId,
+      classId: character.classId,
+      callsign: character.callsign,
+      totalCrafts:
+        typeof parsed.totalCrafts === 'number' &&
+        Number.isFinite(parsed.totalCrafts) &&
+        parsed.totalCrafts >= 0
+          ? Math.floor(parsed.totalCrafts)
+          : history.length,
+      totalGoldSpentOnCrafting: safeNonNegativeXp(
+        parsed.totalGoldSpentOnCrafting ?? 0,
+      ),
+      processedTxIds,
+      history,
+      updatedAt:
+        typeof parsed.updatedAt === 'string' && !Number.isNaN(Date.parse(parsed.updatedAt))
+          ? parsed.updatedAt
+          : fallback.updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveCraftingSaveState(
+  data: CraftingSaveData,
+  character: SavedCharacterRecord,
+): CraftingSaveData {
+  const clean: CraftingSaveData = {
+    version: 1,
+    characterId: character.characterId,
+    classId: character.classId,
+    callsign: character.callsign,
+    totalCrafts: Math.max(0, Math.floor(data.totalCrafts || 0)),
+    totalGoldSpentOnCrafting: safeNonNegativeXp(
+      data.totalGoldSpentOnCrafting ?? 0,
+    ),
+    processedTxIds: Array.from(new Set(data.processedTxIds)).slice(0, 200),
+    history: data.history.slice(0, 60),
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    window.localStorage.setItem(CRAFTING_SAVE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return clean;
+}
+
+export function craftRecipeAndSave(params: {
+  character: SavedCharacterRecord;
+  recipeId: string;
+  clientTxId: string;
+  questSave: QuestSaveData;
+  shopSave: ShopSaveData;
+  combatSave?: CombatSaveData;
+  enhancementSave?: EnhancementSaveData;
+  currentCraftingSave: CraftingSaveData;
+  currentInventory: InventorySaveData;
+  totalXp?: number;
+}): CraftingActionResult {
+  const {
+    character,
+    recipeId,
+    clientTxId,
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+    currentCraftingSave,
+    currentInventory,
+    totalXp = character.xp,
+  } = params;
+
+  const currentGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+    currentCraftingSave,
+  );
+
+  const recipe = getCraftingRecipeById(recipeId);
+  if (!recipe) {
+    return {
+      ok: false,
+      reason: 'recipe_not_found',
+      message: 'ไม่พบสูตรคราฟต์ที่เลือก',
+      nextCraftingSave: currentCraftingSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  if (
+    !clientTxId ||
+    typeof clientTxId !== 'string' ||
+    currentCraftingSave.processedTxIds.includes(clientTxId)
+  ) {
+    return {
+      ok: false,
+      reason: 'duplicate_tx',
+      message: 'ป้องกันการคราฟต์ซ้ำ (transaction นี้ถูกดำเนินการไปแล้ว)',
+      nextCraftingSave: currentCraftingSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const check = canCraftRecipe({
+    recipe,
+    inventoryItems: currentInventory.items,
+    playerGold: currentGold,
+  });
+  if (!check.ok) {
+    const missingDef = check.missingMaterialItemId
+      ? getItemDefinition(check.missingMaterialItemId)
+      : undefined;
+    return {
+      ok: false,
+      reason:
+        check.reason === 'insufficient_gold'
+          ? 'insufficient_gold'
+          : 'insufficient_material',
+      message:
+        check.reason === 'insufficient_gold'
+          ? `Gold ไม่เพียงพอ (ต้องใช้ ${recipe.goldCost} G)`
+          : `วัตถุดิบไม่ครบ: ขาด ${missingDef?.nameThai ?? check.missingMaterialItemId ?? 'วัตถุดิบ'}`,
+      nextCraftingSave: currentCraftingSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  const outputDef = getItemDefinition(recipe.outputItemId);
+  if (!outputDef) {
+    return {
+      ok: false,
+      reason: 'recipe_not_found',
+      message: 'ไม่พบข้อมูลไอเทมผลลัพธ์',
+      nextCraftingSave: currentCraftingSave,
+      nextInventory: currentInventory,
+      nextGold: currentGold,
+    };
+  }
+
+  // Deduct required materials cleanly
+  const nextItemsMap = new Map<string, InventoryStackEntry>();
+  for (const entry of currentInventory.items) {
+    const existing = nextItemsMap.get(entry.itemId);
+    if (existing) {
+      nextItemsMap.set(entry.itemId, {
+        ...existing,
+        quantity: existing.quantity + entry.quantity,
+      });
+    } else {
+      nextItemsMap.set(entry.itemId, {...entry});
+    }
+  }
+
+  const materialsConsumed: CraftingRecord['materialsConsumed'] = [];
+  for (const mat of recipe.materials) {
+    const matDef = getItemDefinition(mat.itemId);
+    const existing = nextItemsMap.get(mat.itemId);
+    if (!existing || existing.quantity < mat.quantity) {
+      return {
+        ok: false,
+        reason: 'insufficient_material',
+        message: `วัตถุดิบไม่ครบ: ขาด ${matDef?.nameThai ?? mat.itemId}`,
+        nextCraftingSave: currentCraftingSave,
+        nextInventory: currentInventory,
+        nextGold: currentGold,
+      };
+    }
+    const remaining = existing.quantity - mat.quantity;
+    if (remaining <= 0) {
+      nextItemsMap.delete(mat.itemId);
+    } else {
+      nextItemsMap.set(mat.itemId, {...existing, quantity: remaining});
+    }
+    materialsConsumed.push({
+      itemId: mat.itemId,
+      itemNameThai: matDef?.nameThai ?? mat.itemId,
+      quantity: mat.quantity,
+    });
+  }
+
+  const outputExisting = nextItemsMap.get(outputDef.id);
+  const nowIso = new Date().toISOString();
+  if (outputExisting) {
+    nextItemsMap.set(outputDef.id, {
+      ...outputExisting,
+      quantity: outputExisting.quantity + recipe.outputQuantity,
+    });
+  } else {
+    nextItemsMap.set(outputDef.id, {
+      itemId: outputDef.id,
+      quantity: recipe.outputQuantity,
+      source: 'system',
+      acquiredAt: nowIso,
+    });
+  }
+
+  const nextInventory = saveInventorySaveState(
+    {
+      ...currentInventory,
+      items: Array.from(nextItemsMap.values()),
+    },
+    character,
+    totalXp,
+  );
+
+  const record: CraftingRecord = {
+    recipeId: recipe.id,
+    clientTxId,
+    outputItemId: outputDef.id,
+    outputItemNameThai: outputDef.nameThai,
+    outputQuantity: recipe.outputQuantity,
+    goldSpent: recipe.goldCost,
+    materialsConsumed,
+    craftedAt: nowIso,
+  };
+
+  const nextCraftingSave = saveCraftingSaveState(
+    {
+      ...currentCraftingSave,
+      totalCrafts: currentCraftingSave.totalCrafts + 1,
+      totalGoldSpentOnCrafting:
+        currentCraftingSave.totalGoldSpentOnCrafting + recipe.goldCost,
+      processedTxIds: [clientTxId, ...currentCraftingSave.processedTxIds],
+      history: [record, ...currentCraftingSave.history],
+    },
+    character,
+  );
+
+  const nextGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+    nextCraftingSave,
+  );
+
+  return {
+    ok: true,
+    message: `คราฟต์สำเร็จ! ได้รับ ${outputDef.nameThai} x${recipe.outputQuantity}`,
+    nextCraftingSave,
+    nextInventory,
+    nextGold,
+    record,
+  };
+}
+
 export interface UnifiedPlayerSnapshot {
   worldSave: WorldSaveData;
   learningProgress: LearningProgressData;
@@ -3948,6 +4300,7 @@ export interface UnifiedPlayerSnapshot {
   combatSave: CombatSaveData;
   enhancementSave: EnhancementSaveData;
   skillTreeSave: SkillTreeSaveData;
+  craftingSave: CraftingSaveData;
   inventorySave: InventorySaveData;
   newlySyncedQuestItemNames: string[];
   totalCombinedXp: number;
@@ -3959,7 +4312,7 @@ export interface UnifiedPlayerSnapshot {
  * Loads all persisted RPG save slices together as a single consistent snapshot.
  * - Auto-syncs newly claimed quest rewards into Inventory (idempotent, anti-duplication).
  * - Computes combined EXP across World, Learning Lessons, Quizzes, Quests, and Combat.
- * - Computes effective character stats (base + equipped gear + enhancement + skill tree passives) and Gold.
+ * - Computes effective character stats (base + equipped gear + enhancement + skill tree passives + set bonuses) and Gold.
  */
 export function loadUnifiedPlayerSnapshot(
   character: SavedCharacterRecord,
@@ -3974,6 +4327,7 @@ export function loadUnifiedPlayerSnapshot(
   const combatSave = loadCombatSaveState(character);
   const enhancementSave = loadEnhancementSaveState(character);
   const skillTreeSave = loadSkillTreeSaveState(character);
+  const craftingSave = loadCraftingSaveState(character);
 
   const totalCombinedXp = computeCombinedCharacterXp({
     worldXp: worldSave.xp,
@@ -4010,6 +4364,7 @@ export function loadUnifiedPlayerSnapshot(
     shopSave,
     combatSave,
     enhancementSave,
+    craftingSave,
   );
 
   return {
@@ -4021,6 +4376,7 @@ export function loadUnifiedPlayerSnapshot(
     combatSave,
     enhancementSave,
     skillTreeSave,
+    craftingSave,
     inventorySave,
     newlySyncedQuestItemNames: synced.newlySyncedItemNames,
     totalCombinedXp,

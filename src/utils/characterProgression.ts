@@ -2,6 +2,7 @@ import {
   buildEnhancementLevelMap,
   getEffectiveItemStatBonuses,
 } from '../data/enhancementData';
+import {computeEquipmentSetBonuses} from '../data/equipmentSetData';
 import {
   getItemDefinition,
   isItemCompatibleWithClass,
@@ -194,6 +195,13 @@ export function computeEffectiveCharacterStats(
       ? Math.max(0, Math.floor(skillTreePassiveBonuses.def ?? 0))
       : 0;
 
+  const setResult = computeEquipmentSetBonuses(equipped);
+  const setHp = setResult.totalBonus.hp;
+  const setMp = setResult.totalBonus.mp;
+  const setAtk = setResult.totalBonus.atk;
+  const setDef = setResult.totalBonus.def;
+  const hasSetBonus = setHp > 0 || setMp > 0 || setAtk > 0 || setDef > 0;
+
   return {
     base,
     totals: {
@@ -209,10 +217,18 @@ export function computeEffectiveCharacterStats(
             skillBonusDef: skillDef,
           }
         : {}),
-      maxHp: base.maxHp + bonuses.hp + skillHp,
-      maxMp: base.maxMp + bonuses.mp + skillMp,
-      atk: base.atk + bonuses.atk + skillAtk,
-      def: base.def + bonuses.def + skillDef,
+      ...(hasSetBonus
+        ? {
+            setBonusHp: setHp,
+            setBonusMp: setMp,
+            setBonusAtk: setAtk,
+            setBonusDef: setDef,
+          }
+        : {}),
+      maxHp: base.maxHp + bonuses.hp + skillHp + setHp,
+      maxMp: base.maxMp + bonuses.mp + skillMp + setMp,
+      atk: base.atk + bonuses.atk + skillAtk + setAtk,
+      def: base.def + bonuses.def + skillDef + setDef,
     },
   };
 }

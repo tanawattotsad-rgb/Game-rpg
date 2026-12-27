@@ -608,6 +608,10 @@ export interface ComputedEquipmentTotals {
   skillBonusMp?: number;
   skillBonusAtk?: number;
   skillBonusDef?: number;
+  setBonusHp?: number;
+  setBonusMp?: number;
+  setBonusAtk?: number;
+  setBonusDef?: number;
   maxHp: number;
   maxMp: number;
   atk: number;
@@ -1019,3 +1023,98 @@ export interface SkillUpgradeCheckResult {
     | 'no_points';
   missingPrerequisiteNameThai?: string;
 }
+
+// === PHASE 7.2: EQUIPMENT SET BONUSES & CRAFTING SYSTEM ===
+
+export interface EquipmentSetTierBonus {
+  requiredPieces: number;
+  labelThai: string;
+  bonuses: ItemStatBonuses;
+}
+
+export interface EquipmentSetDefinition {
+  id: string;
+  nameThai: string;
+  nameEnglish: string;
+  descriptionThai: string;
+  accentHex: string;
+  itemIds: string[];
+  tiers: EquipmentSetTierBonus[];
+}
+
+export interface ActiveEquipmentSetSummary {
+  set: EquipmentSetDefinition;
+  equippedCount: number;
+  totalPieces: number;
+  activeTiers: EquipmentSetTierBonus[];
+  nextTier: EquipmentSetTierBonus | null;
+  bonus: ItemStatBonuses;
+}
+
+export interface ComputedSetBonusResult {
+  activeSets: ActiveEquipmentSetSummary[];
+  totalBonus: ItemStatBonuses;
+}
+
+export type CraftingCategory = 'consumable' | 'equipment' | 'accessory';
+
+export interface CraftingMaterialCost {
+  itemId: string;
+  quantity: number;
+}
+
+export interface CraftingRecipeDefinition {
+  id: string;
+  nameThai: string;
+  nameEnglish: string;
+  category: CraftingCategory;
+  outputItemId: string;
+  outputQuantity: number;
+  goldCost: number;
+  materials: CraftingMaterialCost[];
+  descriptionThai: string;
+  accentHex: string;
+}
+
+export interface CraftingRecord {
+  recipeId: string;
+  clientTxId: string;
+  outputItemId: string;
+  outputItemNameThai: string;
+  outputQuantity: number;
+  goldSpent: number;
+  materialsConsumed: Array<{
+    itemId: string;
+    itemNameThai: string;
+    quantity: number;
+  }>;
+  craftedAt: string;
+}
+
+export interface CraftingSaveData {
+  version: 1;
+  characterId: string;
+  classId: CharacterClassId;
+  callsign: string;
+  totalCrafts: number;
+  totalGoldSpentOnCrafting: number;
+  processedTxIds: string[];
+  history: CraftingRecord[];
+  updatedAt: string;
+}
+
+export interface CraftingActionResult {
+  ok: boolean;
+  reason?:
+    | 'recipe_not_found'
+    | 'duplicate_tx'
+    | 'insufficient_gold'
+    | 'insufficient_material'
+    | 'bag_full';
+  message: string;
+  nextCraftingSave: CraftingSaveData;
+  nextInventory: InventorySaveData;
+  nextGold: number;
+  record?: CraftingRecord;
+}
+

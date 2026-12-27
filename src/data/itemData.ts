@@ -570,6 +570,44 @@ export const ITEM_CATALOG: GameItemDefinition[] = [
     stackable: true,
     statBonuses: ZERO_BONUSES,
   },
+  // === STEP 6.3 EMERALD FOREST QUEST REWARDS ===
+  {
+    id: 'item-forest-scout-map',
+    nameThai: 'แผนที่ป่ามรกตโบราณ',
+    nameEnglish: 'Emerald Scout Chart',
+    iconType: 'map',
+    category: 'quest',
+    descriptionThai: 'แผนที่เส้นทางสะพานเหนือ-ใต้และลานลึกของป่ามรกตที่พรานป่าซิลแวนวาดมอบให้',
+    rarity: 'Rare',
+    stackable: true,
+    statBonuses: ZERO_BONUSES,
+  },
+  {
+    id: 'item-moss-charm',
+    nameThai: 'เครื่องรางสปอร์มรกต',
+    nameEnglish: 'Luminous Moss Charm',
+    iconType: 'rune',
+    category: 'accessory',
+    equipSlot: 'accessory',
+    allowedClasses: ['warrior', 'mage', 'archer', 'healer'],
+    descriptionThai: 'เครื่องรางเรืองแสงจากพลังภูตมอสแห่งทุ่งหิ่งห้อย เสริม MP และพลังป้องกันอย่างโดดเด่น',
+    rarity: 'Rare',
+    stackable: false,
+    statBonuses: {hp: 30, mp: 30, atk: 12, def: 10},
+  },
+  {
+    id: 'item-ancient-seed',
+    nameThai: 'เมล็ดพันธุ์พฤกษาโบราณ',
+    nameEnglish: 'Seed of the Ancient Treant',
+    iconType: 'guardian_crest',
+    category: 'accessory',
+    equipSlot: 'accessory',
+    allowedClasses: ['warrior', 'mage', 'archer', 'healer'],
+    descriptionThai: 'อัญมณีพฤกษาระดับ Epic จากการปราบ Ancient Treant เสริมพลังชีวิตและค่าสถานะรอบด้านระดับสูง',
+    rarity: 'Epic',
+    stackable: false,
+    statBonuses: {hp: 55, mp: 35, atk: 20, def: 18},
+  },
 ];
 
 export const ITEM_BY_ID = new Map<string, GameItemDefinition>(
@@ -728,6 +766,18 @@ export const QUEST_INVENTORY_GRANTS: Record<
   'quest-combat-02': [
     {itemId: 'item-forest-heart', quantity: 1},
     {itemId: 'pot-mp-medium', quantity: 1},
+  ],
+  'quest-forest-01': [
+    {itemId: 'item-forest-scout-map', quantity: 1},
+    {itemId: 'pot-hp-medium', quantity: 1},
+  ],
+  'quest-forest-02': [
+    {itemId: 'item-moss-charm', quantity: 1},
+    {itemId: 'mat-forge-stone', quantity: 2},
+  ],
+  'quest-forest-03': [
+    {itemId: 'item-ancient-seed', quantity: 1},
+    {itemId: 'mat-star-crystal', quantity: 2},
   ],
 };
 

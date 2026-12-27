@@ -561,11 +561,13 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
               </div>
               <div
                 className={`relative transition-transform ${
-                  monster.id === 'wolf'
-                    ? 'w-[45px] h-9'
-                    : monster.id === 'skeleton'
-                      ? 'w-9 h-[40px]'
-                      : 'w-10 h-10'
+                  monster.id === 'ancient_treant'
+                    ? 'w-12 h-12'
+                    : monster.id === 'wolf'
+                      ? 'w-[45px] h-9'
+                      : monster.id === 'skeleton'
+                        ? 'w-9 h-[40px]'
+                        : 'w-10 h-10'
                 } ${isNear ? 'scale-110' : 'group-hover:scale-105'}`}
               >
                 <MonsterPixelSprite

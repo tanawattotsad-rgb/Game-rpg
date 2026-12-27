@@ -1,4 +1,4 @@
-import {CheckCircle2, ExternalLink, ScrollText, Sparkles} from 'lucide-react';
+import {CheckCircle2, ExternalLink, Lock, ScrollText, Sparkles} from 'lucide-react';
 import {useState} from 'react';
 import type {QuestEvaluationResult} from '../../types/rpg';
 import {PixelCoinIcon} from './QuestIconSprite';
@@ -11,6 +11,7 @@ interface NpcQuestPanelProps {
   onClaimReward: (questId: string) => void;
   onClaimAll?: () => void;
   onOpenQuestBoard: () => void;
+  panelTitle?: string;
 }
 
 const TYPE_LABEL = {
@@ -28,6 +29,7 @@ export function NpcQuestPanel({
   onClaimReward,
   onClaimAll,
   onOpenQuestBoard,
+  panelTitle = 'ภารกิจจากหัวหน้ากิลด์ไครอน',
 }: NpcQuestPanelProps) {
   const [selectedFilter, setSelectedFilter] = useState<'pending' | 'all'>('pending');
 
@@ -47,7 +49,7 @@ export function NpcQuestPanel({
         <div className="flex items-center gap-2">
           <ScrollText className="w-4 h-4 text-[#A78BFA] shrink-0" />
           <span className="font-pixel text-xs text-[#DDD6FE]">
-            ภารกิจจากหัวหน้ากิลด์ไครอน
+            {panelTitle}
           </span>
         </div>
 
@@ -181,7 +183,14 @@ export function NpcQuestPanel({
                 </div>
 
                 <div className="shrink-0 flex items-center">
-                  {status === 'available' && (
+                  {status === 'available' && ev.isLocked && (
+                    <span className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[44px] w-full sm:w-auto bg-[#161B36] border border-[#3B4472] font-pixel text-[10px] text-[#9AA6D6] text-center whitespace-nowrap">
+                      <Lock className="w-3.5 h-3.5 text-[#9AA6D6] shrink-0" />
+                      <span>ต้องทำภารกิจก่อนหน้าให้เสร็จ</span>
+                    </span>
+                  )}
+
+                  {status === 'available' && !ev.isLocked && (
                     <button
                       type="button"
                       onClick={() => onAcceptQuest(quest.id)}

@@ -90,7 +90,15 @@ const ENHANCEMENT_SAVE_KEY = 'eduspace_rpg_enhancement_v1';
 
 const VALID_CLASSES: CharacterClassId[] = ['warrior', 'mage', 'archer', 'healer'];
 const VALID_DIRECTIONS = ['up', 'down', 'left', 'right'] as const;
-const VALID_NPCS: NpcId[] = ['elder', 'merchant', 'scholar', 'questmaster', 'blacksmith'];
+const VALID_NPCS: NpcId[] = [
+  'elder',
+  'merchant',
+  'scholar',
+  'questmaster',
+  'blacksmith',
+  'ranger',
+  'druid',
+];
 const VALID_SUBJECT_IDS: SubjectId[] = [
   'mathematics',
   'science',
@@ -1324,6 +1332,12 @@ export function acceptQuestAndSave(
     currentSave.activeQuestIds.includes(questId) ||
     currentSave.claimedQuestIds.includes(questId)
   ) {
+    return {nextSave: currentSave, acceptedNow: false};
+  }
+  const hasUnmetPrerequisite = (quest.prerequisiteQuestIds ?? []).some(
+    (prereqId) => !currentSave.claimedQuestIds.includes(prereqId),
+  );
+  if (hasUnmetPrerequisite) {
     return {nextSave: currentSave, acceptedNow: false};
   }
 
@@ -2680,6 +2694,8 @@ function createEmptyMonsterDefeatedMap(): Record<MonsterId, number> {
     wolf: 0,
     skeleton: 0,
     forest_guardian: 0,
+    moss_sprite: 0,
+    ancient_treant: 0,
   };
 }
 

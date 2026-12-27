@@ -20,6 +20,8 @@ const NPC_NAME_LOOKUP: Record<NpcId, string> = {
   scholar: 'นักปราชญ์ลิเลีย (Scholar)',
   questmaster: 'หัวหน้ากิลด์ไครอน (Quest Master)',
   blacksmith: 'ช่างตีเหล็กโบริน (Blacksmith)',
+  ranger: 'พรานป่าซิลแวน (Ranger)',
+  druid: 'ดรูอิดเอลารา (Druid)',
 };
 
 const LESSON_LOOKUP = new Map(
@@ -293,6 +295,90 @@ export const STARTER_QUESTS: QuestDefinition[] = [
       },
     },
   },
+  {
+    id: 'quest-forest-01',
+    titleThai: 'ก้าวแรกสู่ป่ามรกตโบราณ',
+    titleEnglish: 'Into the Emerald Forest',
+    descriptionThai:
+      'เดินทางผ่านประตูวาร์ปเข้าสู่ป่ามรกตโบราณ พูดคุยกับพรานป่าซิลแวนและดรูอิดเอลารา พร้อมสำรวจประตูทางเข้าและลานกลางป่า',
+    difficulty: 'Normal',
+    type: 'exploration',
+    conditionSummaryThai:
+      'คุยกับ พรานป่าซิลแวน & ดรูอิดเอลารา และสำรวจ ประตูทางเข้าป่ามรกต + ลานกลางป่ามรกตโบราณ',
+    giverNpcId: 'ranger',
+    conditions: {
+      requiredNpcIds: ['ranger', 'druid'],
+      requiredZoneLabels: ['ประตูทางเข้าป่ามรกต', 'ลานกลางป่ามรกตโบราณ'],
+    },
+    rewards: {
+      xp: 90,
+      gold: 110,
+      item: {
+        id: 'item-forest-scout-map',
+        nameThai: 'แผนที่พรานป่ามรกต',
+        nameEnglish: 'Emerald Scout Map',
+        descriptionThai: 'แผนที่ลับแสดงเส้นทางหิ่งห้อยและจุดรวมพลังในป่ามรกตโบราณ',
+        rarity: 'Rare',
+        iconType: 'map',
+      },
+    },
+  },
+  {
+    id: 'quest-forest-02',
+    titleThai: 'ชำระล้างภูตมอสแห่งทุ่งหิ่งห้อย',
+    titleEnglish: 'Cleanse the Moss Sprites',
+    descriptionThai:
+      'ดรูอิดเอลาราขอให้ช่วยปราบภูตมอสมรกตที่ปั่นป่วนสมดุลเวทมนตร์บริเวณทุ่งหิ่งห้อยตอนใต้ของป่ามรกต',
+    difficulty: 'Normal',
+    type: 'combat',
+    conditionSummaryThai: 'สำรวจ ทุ่งหิ่งห้อยตอนใต้ และเอาชนะ Moss Sprite (ภูตมอสมรกต) 2 ตัว',
+    giverNpcId: 'druid',
+    prerequisiteQuestIds: ['quest-forest-01'],
+    conditions: {
+      requiredMonsterDefeats: [{monsterId: 'moss_sprite', count: 2}],
+      requiredZoneLabels: ['ทุ่งหิ่งห้อยตอนใต้'],
+    },
+    rewards: {
+      xp: 120,
+      gold: 140,
+      item: {
+        id: 'item-moss-charm',
+        nameThai: 'เครื่องรางภูตมอส',
+        nameEnglish: 'Moss Sprite Charm',
+        descriptionThai: 'เครื่องรางมรกตที่ช่วยเสริมพลังชีวิตและมานาในป่าลึก',
+        rarity: 'Rare',
+        iconType: 'rune',
+      },
+    },
+  },
+  {
+    id: 'quest-forest-03',
+    titleThai: 'ปราบจอมพฤกษาโบราณ',
+    titleEnglish: 'Slay the Ancient Treant',
+    descriptionThai:
+      'มุ่งสู่ลานลึกฝั่งตะวันออกของป่ามรกตโบราณ เพื่อเผชิญหน้าและปราบบอสพฤกษาโบราณที่กำลังคลุ้มคลั่ง',
+    difficulty: 'Hard',
+    type: 'combat',
+    conditionSummaryThai: 'สำรวจ ลานลึกฝั่งตะวันออก · ป่ามรกตโบราณ และเอาชนะ Ancient Treant (Boss) 1 ตัว',
+    giverNpcId: 'druid',
+    prerequisiteQuestIds: ['quest-forest-02'],
+    conditions: {
+      requiredMonsterDefeats: [{monsterId: 'ancient_treant', count: 1}],
+      requiredZoneLabels: ['ลานลึกฝั่งตะวันออก · ป่ามรกตโบราณ'],
+    },
+    rewards: {
+      xp: 200,
+      gold: 240,
+      item: {
+        id: 'item-ancient-seed',
+        nameThai: 'เมล็ดพันธุ์พฤกษาโบราณ',
+        nameEnglish: 'Seed of the Ancient Treant',
+        descriptionThai: 'เมล็ดศักดิ์สิทธิ์ระดับ Epic จากใจกลางของจอมพฤกษาโบราณแห่งป่ามรกต',
+        rarity: 'Epic',
+        iconType: 'guardian_crest',
+      },
+    },
+  },
 ];
 
 export function getQuestById(questId: string): QuestDefinition | undefined {
@@ -355,7 +441,9 @@ export function evaluateQuestProgress(
 
   if (quest.conditions.requiredZoneLabels) {
     for (const zone of quest.conditions.requiredZoneLabels) {
-      const done = questSave.visitedZones.includes(zone);
+      const done =
+        questSave.visitedZones.includes(zone) ||
+        (questSave.visitedZoneIds?.includes(zone) ?? false);
       checklist.push({
         id: `zone-${zone}`,
         labelThai: `สำรวจโซน: ${zone}`,
@@ -391,6 +479,11 @@ export function evaluateQuestProgress(
     status = isConditionMet ? 'completed' : 'active';
   }
 
+  const missingPrerequisiteQuestIds = (quest.prerequisiteQuestIds ?? []).filter(
+    (prereqId) => !questSave.claimedQuestIds.includes(prereqId),
+  );
+  const isLocked = status === 'available' && missingPrerequisiteQuestIds.length > 0;
+
   return {
     quest,
     status,
@@ -399,6 +492,8 @@ export function evaluateQuestProgress(
     targetCount,
     progressPercent,
     checklist,
+    isLocked,
+    missingPrerequisiteQuestIds,
   };
 }
 

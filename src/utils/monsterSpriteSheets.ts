@@ -105,6 +105,34 @@ export const MONSTER_SPRITE_SPECS: Record<MonsterId, MonsterSpriteSpec> = {
     frameCounts: {idle: 2, walk: 3, telegraph: 2, attack: 2, hit: 1, dead: 1},
     frameDurationMs: {idle: 480, walk: 200, telegraph: 170, attack: 140, hit: 180, dead: 650},
   },
+  moss_sprite: {
+    id: 'moss_sprite',
+    frameWidth: 32,
+    frameHeight: 32,
+    anchorX: 16,
+    anchorY: 29,
+    isBoss: false,
+    renderScale: 1.06,
+    attackVfx: 'magic',
+    dissolvePalette: ['#064E3B', '#047857', '#10B981', '#34D399', '#6EE7B7', '#FEF08A'],
+    accentHex: '#34D399',
+    frameCounts: {idle: 2, walk: 3, telegraph: 2, attack: 2, hit: 1, dead: 1},
+    frameDurationMs: {idle: 380, walk: 145, telegraph: 170, attack: 115, hit: 155, dead: 500},
+  },
+  ancient_treant: {
+    id: 'ancient_treant',
+    frameWidth: 56,
+    frameHeight: 56,
+    anchorX: 28,
+    anchorY: 53,
+    isBoss: true,
+    renderScale: 1.54,
+    attackVfx: 'boss_slam',
+    dissolvePalette: ['#022C22', '#065F46', '#10B981', '#34D399', '#292524', '#2DD4BF', '#FEF08A'],
+    accentHex: '#10B981',
+    frameCounts: {idle: 2, walk: 3, telegraph: 2, attack: 2, hit: 1, dead: 1},
+    frameDurationMs: {idle: 460, walk: 195, telegraph: 165, attack: 135, hit: 175, dead: 660},
+  },
 };
 
 export interface CachedSpriteSheet {
@@ -748,6 +776,274 @@ function drawForestGuardianFrame(
   }
 }
 
+// ---------------------------------------------------------------------------
+// 6. MOSS SPRITE (32x32) — Hovering emerald forest spirit with spore wisps & vine whip
+// ---------------------------------------------------------------------------
+function drawMossSpriteFrame(
+  ctx: CanvasRenderingContext2D,
+  state: MonsterSpriteAnimState,
+  frame: number,
+) {
+  if (state === 'dead') {
+    drawGroundShadow(ctx, 16, 28, 11, 0.32);
+    px(ctx, 7, 24, 18, 5, OUTLINE);
+    px(ctx, 8, 25, 16, 3, '#065F46');
+    px(ctx, 10, 24, 11, 2, '#10B981');
+    px(ctx, 13, 25, 5, 1, '#6EE7B7');
+    px(ctx, 19, 23, 2, 2, '#FDE68A');
+    return;
+  }
+
+  let bobY = state === 'idle' ? (frame === 1 ? -2 : 0) : 0;
+  let leanX = 0;
+  let wingFlap = frame % 2 === 1 ? -1 : 1;
+  let whipExtend = 0;
+
+  if (state === 'walk') {
+    bobY = frame === 1 ? -3 : frame === 2 ? -1 : 0;
+    leanX = -1;
+    wingFlap = frame === 1 ? -2 : 1;
+  } else if (state === 'telegraph') {
+    bobY = frame === 1 ? -3 : -2;
+    leanX = 2;
+    wingFlap = -2;
+  } else if (state === 'attack') {
+    leanX = frame === 0 ? -4 : -2;
+    bobY = frame === 0 ? -1 : 0;
+    whipExtend = frame === 0 ? 5 : 2;
+  } else if (state === 'hit') {
+    leanX = 3;
+    bobY = 1;
+  }
+
+  const cx = 16 + leanX;
+  const by = 27 + bobY;
+
+  drawGroundShadow(ctx, 16 + leanX, 28, bobY < -1 ? 7 : 9, bobY < -1 ? 0.36 : 0.5);
+
+  // Floating spore wisps orbiting sprite
+  const orbShift = state === 'idle' ? frame : frame % 2;
+  px(ctx, cx - 12, by - 16 - orbShift, 3, 3, OUTLINE);
+  px(ctx, cx - 11, by - 15 - orbShift, 1, 1, state === 'telegraph' ? '#FEF08A' : '#6EE7B7');
+  px(ctx, cx + 9, by - 18 + orbShift, 3, 3, OUTLINE);
+  px(ctx, cx + 10, by - 17 + orbShift, 1, 1, '#A7F3D0');
+
+  // Side leaf wings
+  px(ctx, cx - 12, by - 13 + wingFlap, 6, 4, OUTLINE);
+  px(ctx, cx - 11, by - 12 + wingFlap, 4, 2, '#10B981');
+  px(ctx, cx - 10, by - 12 + wingFlap, 2, 1, '#6EE7B7');
+  px(ctx, cx + 6, by - 13 - wingFlap, 6, 4, OUTLINE);
+  px(ctx, cx + 7, by - 12 - wingFlap, 4, 2, '#059669');
+  px(ctx, cx + 8, by - 12 - wingFlap, 2, 1, '#34D399');
+
+  // Lower tattered moss cloak tail
+  px(ctx, cx - 5, by - 7, 10, 5, OUTLINE);
+  px(ctx, cx - 4, by - 6, 8, 3, '#065F46');
+  px(ctx, cx - 3, by - 3, 2, 2, '#047857');
+  px(ctx, cx + 1, by - 4, 2, 3, '#047857');
+  dither(ctx, cx - 4, by - 8, 8, 3, '#047857');
+
+  // Rounded moss spirit hood & body
+  px(ctx, cx - 7, by - 18, 14, 12, OUTLINE);
+  px(ctx, cx - 6, by - 17, 12, 10, '#047857');
+  px(ctx, cx - 5, by - 16, 10, 8, '#10B981');
+  px(ctx, cx - 4, by - 16, 8, 3, '#34D399');
+  px(ctx, cx - 2, by - 17, 4, 2, '#6EE7B7');
+
+  // Pointed leaf sprout crest on top of hood
+  px(ctx, cx - 2, by - 23, 5, 6, OUTLINE);
+  px(ctx, cx - 1, by - 22, 3, 4, '#34D399');
+  px(ctx, cx - 1, by - 22, 2, 2, '#A7F3D0');
+  px(ctx, cx + 2, by - 24, 3, 3, '#10B981');
+  px(ctx, cx + 3, by - 24, 1, 1, '#FEF08A');
+
+  // Shadowed hollow face & glowing eyes
+  px(ctx, cx - 5, by - 14, 10, 6, '#022C22');
+  const eyeCol =
+    state === 'telegraph' || state === 'attack'
+      ? '#FEF08A'
+      : state === 'hit'
+        ? '#FFFFFF'
+        : '#6EE7B7';
+  if (state === 'hit') {
+    px(ctx, cx - 4, by - 12, 3, 1, eyeCol);
+    px(ctx, cx + 1, by - 12, 3, 1, eyeCol);
+  } else {
+    px(ctx, cx - 4, by - 13, 3, 3, '#047857');
+    px(ctx, cx + 1, by - 13, 3, 3, '#047857');
+    px(ctx, cx - 3, by - 12, 2, 2, eyeCol);
+    px(ctx, cx + 1, by - 12, 2, 2, eyeCol);
+    px(ctx, cx - 3, by - 12, 1, 1, '#FFFFFF');
+    px(ctx, cx + 1, by - 12, 1, 1, '#FFFFFF');
+  }
+
+  // Vine whip lash (facing left) during telegraph/attack
+  if (state === 'telegraph') {
+    px(ctx, cx - 11, by - 10, 5, 3, OUTLINE);
+    px(ctx, cx - 10, by - 9, 4, 1, '#F5B82E');
+    px(ctx, cx - 12, by - 11, 2, 2, '#FEF08A');
+  } else if (state === 'attack') {
+    const reach = 7 + whipExtend;
+    px(ctx, cx - 5 - reach, by - 10, reach, 3, OUTLINE);
+    px(ctx, cx - 4 - reach, by - 9, reach - 1, 1, '#34D399');
+    px(ctx, cx - 5 - reach, by - 10, 3, 2, '#FEF08A');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 7. ANCIENT TREANT BOSS (56x56) — Moonlit elder treant, jade rune core, hanging moss
+// ---------------------------------------------------------------------------
+function drawAncientTreantFrame(
+  ctx: CanvasRenderingContext2D,
+  state: MonsterSpriteAnimState,
+  frame: number,
+) {
+  if (state === 'dead') {
+    drawGroundShadow(ctx, 28, 51, 24, 0.35);
+    px(ctx, 5, 39, 46, 12, OUTLINE);
+    px(ctx, 7, 41, 42, 9, '#1C1917');
+    px(ctx, 9, 40, 38, 4, '#292524');
+    px(ctx, 11, 38, 16, 4, '#065F46');
+    px(ctx, 30, 39, 13, 4, '#10B981');
+    px(ctx, 24, 43, 8, 4, '#14B8A6');
+    px(ctx, 26, 44, 4, 2, '#99F6E4');
+    return;
+  }
+
+  let bobY = state === 'idle' && frame === 1 ? 1 : 0;
+  let leanX = 0;
+  let legShift = 0;
+  let fistLift = 0;
+  let runeHot = false;
+
+  if (state === 'walk') {
+    legShift = frame === 0 ? -2 : frame === 1 ? 2 : 0;
+    bobY = frame === 1 ? -1 : 0;
+    fistLift = frame === 0 ? -2 : 2;
+  } else if (state === 'telegraph') {
+    runeHot = true;
+    fistLift = -12 - frame * 2;
+    bobY = -2;
+    leanX = 1;
+  } else if (state === 'attack') {
+    runeHot = true;
+    fistLift = frame === 0 ? 8 : 4;
+    leanX = frame === 0 ? -4 : -2;
+    bobY = frame === 0 ? 2 : 0;
+  } else if (state === 'hit') {
+    leanX = 3;
+    bobY = -1;
+  }
+
+  const cx = 28 + leanX;
+  const by = 52 + bobY;
+
+  drawGroundShadow(ctx, 28, 52, 22, 0.64);
+
+  // Towering moonlit antler branches & glowing jade buds
+  px(ctx, cx - 24, by - 51, 7, 17, OUTLINE);
+  px(ctx, cx + 17, by - 51, 7, 17, OUTLINE);
+  px(ctx, cx - 23, by - 50, 5, 15, '#292524');
+  px(ctx, cx + 18, by - 50, 5, 15, '#292524');
+  px(ctx, cx - 27, by - 45, 5, 4, '#44403C');
+  px(ctx, cx + 22, by - 45, 5, 4, '#44403C');
+  // Glowing teal spirit blossoms on tips
+  const budCol = runeHot ? '#FEF08A' : '#2DD4BF';
+  px(ctx, cx - 25, by - 53, 5, 4, '#065F46');
+  px(ctx, cx + 20, by - 53, 5, 4, '#065F46');
+  px(ctx, cx - 24, by - 52, 3, 2, budCol);
+  px(ctx, cx + 21, by - 52, 3, 2, budCol);
+
+  // Elder emerald canopy & hanging moss curtains
+  px(ctx, cx - 18, by - 51, 36, 14, OUTLINE);
+  px(ctx, cx - 17, by - 50, 34, 12, '#022C22');
+  px(ctx, cx - 15, by - 49, 30, 9, '#065F46');
+  px(ctx, cx - 11, by - 49, 22, 5, '#10B981');
+  px(ctx, cx - 6, by - 48, 12, 2, '#6EE7B7');
+  // Hanging moss strands
+  px(ctx, cx - 15, by - 38, 3, 6, '#10B981');
+  px(ctx, cx - 14, by - 33, 2, 3, '#34D399');
+  px(ctx, cx + 12, by - 38, 3, 7, '#10B981');
+  px(ctx, cx + 13, by - 32, 2, 3, '#34D399');
+
+  // Floating spirit crystal halo above crown
+  const crownLift = state === 'idle' ? frame : 1;
+  px(ctx, cx - 3, by - 55 - crownLift, 6, 4, OUTLINE);
+  px(ctx, cx - 2, by - 54 - crownLift, 4, 2, runeHot ? '#EF4444' : '#34D399');
+  px(ctx, cx - 1, by - 54 - crownLift, 2, 1, '#FFFFFF');
+
+  // Ancient twisted root legs
+  px(ctx, cx - 16 + legShift, by - 14, 13, 14, OUTLINE);
+  px(ctx, cx + 3 - legShift, by - 14, 13, 14, OUTLINE);
+  px(ctx, cx - 15 + legShift, by - 13, 11, 12, '#292524');
+  px(ctx, cx + 4 - legShift, by - 13, 11, 12, '#292524');
+  px(ctx, cx - 13 + legShift, by - 12, 7, 4, '#059669');
+  px(ctx, cx + 6 - legShift, by - 12, 7, 4, '#059669');
+  px(ctx, cx - 12 + legShift, by - 11, 4, 1, '#6EE7B7');
+  px(ctx, cx + 7 - legShift, by - 11, 4, 1, '#6EE7B7');
+
+  // Charcoal-ironbark torso with jade veins
+  px(ctx, cx - 16, by - 36, 32, 24, OUTLINE);
+  px(ctx, cx - 15, by - 35, 30, 22, '#292524');
+  px(ctx, cx - 13, by - 34, 26, 18, '#44403C');
+  dither(ctx, cx - 14, by - 21, 28, 6, '#1C1917');
+  // Glowing rune veins along chest
+  px(ctx, cx - 10, by - 32, 2, 16, '#065F46');
+  px(ctx, cx + 8, by - 32, 2, 16, '#065F46');
+  px(ctx, cx - 10, by - 27, 1, 5, runeHot ? '#F5B82E' : '#2DD4BF');
+  px(ctx, cx + 9, by - 27, 1, 5, runeHot ? '#F5B82E' : '#2DD4BF');
+
+  // Massive moss-draped stone pauldrons
+  px(ctx, cx - 23, by - 37, 10, 14, OUTLINE);
+  px(ctx, cx + 13, by - 37, 10, 14, OUTLINE);
+  px(ctx, cx - 22, by - 36, 8, 12, '#022C22');
+  px(ctx, cx + 14, by - 36, 8, 12, '#022C22');
+  px(ctx, cx - 21, by - 35, 6, 7, '#059669');
+  px(ctx, cx + 15, by - 35, 6, 7, '#059669');
+  px(ctx, cx - 20, by - 35, 4, 2, '#6EE7B7');
+  px(ctx, cx + 16, by - 35, 4, 2, '#6EE7B7');
+
+  // Radiant Jade Heart Core Chamber
+  px(ctx, cx - 7, by - 30, 14, 15, OUTLINE);
+  px(ctx, cx - 6, by - 29, 12, 13, runeHot ? '#7F1D1D' : '#022C22');
+  px(ctx, cx - 4, by - 27, 8, 9, runeHot ? '#EF4444' : '#10B981');
+  px(ctx, cx - 2, by - 25, 4, 5, runeHot ? '#FEF08A' : '#5EEAD4');
+  px(ctx, cx - 1, by - 24, 2, 2, '#FFFFFF');
+
+  // Elder Bark Face & Piercing Cyan/Amber Eyes
+  px(ctx, cx - 13, by - 42, 26, 12, OUTLINE);
+  px(ctx, cx - 12, by - 41, 24, 10, '#292524');
+  px(ctx, cx - 10, by - 40, 20, 7, '#44403C');
+  const eyeCol = runeHot ? '#EF4444' : '#2DD4BF';
+  px(ctx, cx - 9, by - 37, 6, 4, OUTLINE);
+  px(ctx, cx + 3, by - 37, 6, 4, OUTLINE);
+  px(ctx, cx - 8, by - 36, 4, 2, eyeCol);
+  px(ctx, cx + 4, by - 36, 4, 2, eyeCol);
+  px(ctx, cx - 7, by - 36, 2, 1, '#FFFFFF');
+  px(ctx, cx + 5, by - 36, 2, 1, '#FFFFFF');
+
+  // Massive jade-tipped root fists
+  const leftFistY = by - 22 + fistLift;
+  const rightFistY = by - 22 + (state === 'telegraph' ? fistLift : -Math.round(fistLift * 0.5));
+  px(ctx, cx - 26, leftFistY, 10, 12, OUTLINE);
+  px(ctx, cx - 25, leftFistY + 1, 8, 10, '#1C1917');
+  px(ctx, cx - 24, leftFistY + 2, 6, 4, '#059669');
+  px(ctx, cx - 23, leftFistY + 2, 4, 1, '#6EE7B7');
+  if (runeHot) {
+    px(ctx, cx - 24, leftFistY + 7, 6, 3, '#F5B82E');
+    px(ctx, cx - 23, leftFistY + 8, 4, 1, '#FEF08A');
+  }
+
+  px(ctx, cx + 16, rightFistY, 10, 12, OUTLINE);
+  px(ctx, cx + 17, rightFistY + 1, 8, 10, '#1C1917');
+  px(ctx, cx + 18, rightFistY + 2, 6, 4, '#059669');
+  px(ctx, cx + 19, rightFistY + 2, 4, 1, '#6EE7B7');
+  if (runeHot) {
+    px(ctx, cx + 18, rightFistY + 7, 6, 3, '#F5B82E');
+    px(ctx, cx + 19, rightFistY + 8, 4, 1, '#FEF08A');
+  }
+}
+
 function drawMonsterFrame(
   ctx: CanvasRenderingContext2D,
   monsterId: MonsterId,
@@ -769,6 +1065,12 @@ function drawMonsterFrame(
       break;
     case 'forest_guardian':
       drawForestGuardianFrame(ctx, state, frame);
+      break;
+    case 'moss_sprite':
+      drawMossSpriteFrame(ctx, state, frame);
+      break;
+    case 'ancient_treant':
+      drawAncientTreantFrame(ctx, state, frame);
       break;
   }
 }

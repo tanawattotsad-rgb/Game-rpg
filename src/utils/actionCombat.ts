@@ -66,9 +66,11 @@ export function createEncounterEnemies(
         ? 3.1
         : monster.id === 'goblin'
           ? 2.55
-          : monster.id === 'forest_guardian'
-            ? 1.75
-            : 2.1,
+          : monster.id === 'moss_sprite'
+            ? 2.35
+            : monster.id === 'forest_guardian' || monster.id === 'ancient_treant'
+              ? 1.75
+              : 2.1,
     facing: 'left',
     phase: 'idle',
     phaseStartMs: nowMs,
@@ -94,9 +96,24 @@ export function createEncounterEnemies(
   const minionHp = Math.max(40, Math.round(monster.maxHp * 0.34));
   const minionAtk = Math.max(8, Math.round(monster.atk * 0.42));
   const minionDef = Math.max(4, Math.round(monster.def * 0.55));
-  const minionId: MonsterId = monster.difficulty === 'Boss' ? 'goblin' : 'slime';
-  const minionNameThai = minionId === 'goblin' ? 'สมุนก็อบลิน' : 'ลูกสไลม์';
-  const minionNameEnglish = minionId === 'goblin' ? 'Scout' : 'Mini Slime';
+  const minionId: MonsterId =
+    monster.id === 'ancient_treant'
+      ? 'moss_sprite'
+      : monster.difficulty === 'Boss'
+        ? 'goblin'
+        : 'slime';
+  const minionNameThai =
+    minionId === 'moss_sprite'
+      ? 'ลูกภูตมอส'
+      : minionId === 'goblin'
+        ? 'สมุนก็อบลิน'
+        : 'ลูกสไลม์';
+  const minionNameEnglish =
+    minionId === 'moss_sprite'
+      ? 'Moss Wisp'
+      : minionId === 'goblin'
+        ? 'Scout'
+        : 'Mini Slime';
 
   const minions: ArenaEnemyEntity[] = minionCoords.map(([mx, my], idx) => ({
     id: `enemy-minion-${idx + 1}`,

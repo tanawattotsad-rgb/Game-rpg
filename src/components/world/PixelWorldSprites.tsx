@@ -903,6 +903,69 @@ export function TopDownNpcSprite({
           <rect x="13" y={rightFootY} width="3" height="3" fill="#1C1917" />
         </>
       )}
+
+      {npcId === 'ranger' && (
+        <>
+          {/* Quiver peeking behind shoulder */}
+          <rect x="3" y="8" width="3" height="7" fill="#451A03" />
+          <rect x="3" y="7" width="1" height="2" fill="#E2E8F0" />
+          <rect x="5" y="7" width="1" height="2" fill="#F5B82E" />
+          {/* Forest Ranger Hood & Gold Feather */}
+          <rect x="6" y="2" width="12" height="6" fill="#0F172A" />
+          <rect x="7" y="3" width="10" height="4" fill="#065F46" />
+          <rect x="8" y="3" width="7" height="2" fill="#10B981" />
+          <rect x="16" y="2" width="2" height="3" fill="#F5B82E" />
+          {/* Face */}
+          <rect x="7" y="7" width="10" height="4" fill="#0F172A" />
+          <rect x="8" y="7" width="8" height="3" fill="#FDBA74" />
+          <rect x="9" y="8" width="1" height="1" fill="#0F172A" />
+          <rect x="14" y="8" width="1" height="1" fill="#0F172A" />
+          {/* Emerald Cloak & Leather Tunic */}
+          <rect x="5" y="10" width="14" height="9" fill="#0F172A" />
+          <rect x="6" y="10" width="12" height="8" fill="#047857" />
+          <rect x="8" y="11" width="8" height="7" fill="#78350F" />
+          <rect x="9" y="11" width="6" height="4" fill="#92400E" />
+          <rect x="10" y="11" width="4" height="1" fill="#F5B82E" />
+          <rect x="7" y="15" width="10" height="1" fill="#10B981" />
+          {/* Wooden Recurve Bow */}
+          <rect x="19" y="6" width="2" height="3" fill="#92400E" />
+          <rect x="20" y="9" width="2" height="6" fill="#B45309" />
+          <rect x="19" y="15" width="2" height="3" fill="#92400E" />
+          <rect x="18" y="8" width="1" height="8" fill="#E2E8F0" />
+          <rect x="8" y={leftFootY} width="3" height="3" fill="#451A03" />
+          <rect x="13" y={rightFootY} width="3" height="3" fill="#451A03" />
+        </>
+      )}
+
+      {npcId === 'druid' && (
+        <>
+          {/* Antler Laurel Circlet */}
+          <rect x="5" y="1" width="2" height="4" fill="#78350F" />
+          <rect x="17" y="1" width="2" height="4" fill="#78350F" />
+          <rect x="7" y="2" width="10" height="2" fill="#10B981" />
+          <rect x="10" y="2" width="4" height="1" fill="#6EE7B7" />
+          {/* Hair & Face */}
+          <rect x="6" y="4" width="12" height="7" fill="#0F172A" />
+          <rect x="7" y="4" width="10" height="3" fill="#065F46" />
+          <rect x="8" y="7" width="8" height="3" fill="#FED7AA" />
+          <rect x="9" y="8" width="1" height="1" fill="#0F172A" />
+          <rect x="14" y="8" width="1" height="1" fill="#0F172A" />
+          {/* Sage & Mint Druid Vestments */}
+          <rect x="5" y="10" width="14" height="9" fill="#0F172A" />
+          <rect x="6" y="10" width="12" height="8" fill="#047857" />
+          <rect x="9" y="11" width="6" height="7" fill="#34D399" />
+          <rect x="10" y="12" width="4" height="4" fill="#A7F3D0" />
+          <rect x="6" y="10" width="12" height="1" fill="#F5B82E" />
+          <rect x="6" y="17" width="12" height="1" fill="#6EE7B7" />
+          {/* Living Jade Orb Staff */}
+          <rect x="18" y="3" width="4" height="5" fill="#0F172A" />
+          <rect x="19" y="4" width="2" height="3" fill="#34D399" />
+          <rect x="19" y="4" width="1" height="1" fill="#FFFFFF" />
+          <rect x="19" y="8" width="2" height="11" fill="#5B3218" />
+          <rect x="8" y={leftFootY} width="3" height="3" fill="#022C22" />
+          <rect x="13" y={rightFootY} width="3" height="3" fill="#022C22" />
+        </>
+      )}
     </svg>
   );
 }

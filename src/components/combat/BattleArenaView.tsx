@@ -143,6 +143,10 @@ function getZoneBackdropClass(monsterId: MonsterId): string {
       return 'from-[#191532] via-[#2A234E] to-[#2E2D45]';
     case 'forest_guardian':
       return 'from-[#132419] via-[#1F3A26] to-[#3B2E1A]';
+    case 'moss_sprite':
+      return 'from-[#07261E] via-[#0F3D31] to-[#154A3A]';
+    case 'ancient_treant':
+      return 'from-[#041D19] via-[#0B332A] to-[#1E2E24]';
     default:
       return 'from-[#111936] via-[#172546] to-[#1D4029]';
   }
@@ -637,7 +641,9 @@ export function BattleArenaView({
             nextCombinedXp,
           );
           const isBossMonster =
-            monster.difficulty === 'Boss' || monster.id === 'forest_guardian';
+            monster.difficulty === 'Boss' ||
+            monster.id === 'forest_guardian' ||
+            monster.id === 'ancient_treant';
           const levelUpPayload: LevelUpEventData = {
             classId: character.classId,
             previousLevel: prevLevel,
@@ -1142,7 +1148,10 @@ export function BattleArenaView({
               if (enemy.hp <= 0 || enemy.phase === 'dead' || p.hitEnemyIds.has(enemy.id)) {
                 continue;
               }
-              const hitRadius = enemy.isMain && monster.id === 'forest_guardian' ? 1.35 : 1.05;
+              const isMainBoss =
+                enemy.isMain &&
+                (monster.id === 'forest_guardian' || monster.id === 'ancient_treant');
+              const hitRadius = isMainBoss ? 1.35 : 1.05;
               if (Math.hypot(nx - enemy.x, ny - enemy.y) <= hitRadius) {
                 p.hitEnemyIds.add(enemy.id);
                 // Multi-shot arrows deal 1 hit per projectile so keep single-hit override
@@ -1209,7 +1218,8 @@ export function BattleArenaView({
             heroHitTaken = true;
             const isHeavyBossStrike =
               ai.enemy.isMain &&
-              ai.enemy.monsterId === 'forest_guardian' &&
+              (ai.enemy.monsterId === 'forest_guardian' ||
+                ai.enemy.monsterId === 'ancient_treant') &&
               ai.enemy.activePattern.powerMultiplier >= 1.3;
             monsterVfxRef.current?.emitAttack(
               ai.enemy.x,
@@ -1577,11 +1587,11 @@ export function BattleArenaView({
           )}
         </div>
 
-        {/* Top-Center: Boss Attack Warning Banner (when Forest Guardian telegraphs) */}
+        {/* Top-Center: Boss Attack Warning Banner (when a Boss telegraphs) */}
         {enemies.some(
           (en) =>
             en.isMain &&
-            en.monsterId === 'forest_guardian' &&
+            (en.monsterId === 'forest_guardian' || en.monsterId === 'ancient_treant') &&
             en.phase === 'telegraph' &&
             en.hp > 0,
         ) && (
@@ -1682,7 +1692,9 @@ export function BattleArenaView({
               const isHit = nowMs < en.hitFlashUntilMs;
               const isAttacking = nowMs < en.attackAnimUntilMs;
               const isTelegraphing = en.phase === 'telegraph' && en.hp > 0;
-              const isBossSize = en.isMain && en.monsterId === 'forest_guardian';
+              const isBossSize =
+                en.isMain &&
+                (en.monsterId === 'forest_guardian' || en.monsterId === 'ancient_treant');
               const telegraphDur = Math.max(1, en.phaseEndMs - en.phaseStartMs);
               const telegraphProgress = isTelegraphing
                 ? Math.max(0, Math.min(1, (nowMs - en.phaseStartMs) / telegraphDur))

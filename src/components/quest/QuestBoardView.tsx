@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   History,
+  Lock,
   ScrollText,
   Sparkles,
 } from 'lucide-react';
@@ -789,6 +790,7 @@ export function QuestBoardView({
                     targetCount,
                     progressPercent,
                     isConditionMet,
+                    isLocked,
                   } = ev;
                   const typeMeta = TYPE_META[quest.type];
                   const diffMeta = DIFFICULTY_META[quest.difficulty];
@@ -901,7 +903,14 @@ export function QuestBoardView({
                           <span>ดูรายละเอียด</span>
                         </button>
 
-                        {status === 'available' && (
+                        {status === 'available' && isLocked && (
+                          <span className="px-3.5 py-2 min-h-[44px] inline-flex items-center gap-1.5 bg-[#161B36] border border-[#3B4472] font-pixel text-[10px] text-[#9AA6D6]">
+                            <Lock className="w-3.5 h-3.5 text-[#9AA6D6] shrink-0" />
+                            <span>ต้องทำภารกิจก่อนหน้าให้เสร็จ</span>
+                          </span>
+                        )}
+
+                        {status === 'available' && !isLocked && (
                           <button
                             type="button"
                             onClick={() => handleAcceptQuest(quest.id)}

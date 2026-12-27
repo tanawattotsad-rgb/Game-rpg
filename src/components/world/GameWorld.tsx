@@ -2026,9 +2026,22 @@ export function GameWorld({
           onNextLine={handleNextDialogueLine}
           onClose={handleCloseDialogue}
           questPanel={
-            activeNpc.id === 'questmaster' ? (
+            activeNpc.id === 'questmaster' ||
+            activeNpc.id === 'ranger' ||
+            activeNpc.id === 'druid' ? (
               <NpcQuestPanel
-                evaluations={questEvaluations}
+                evaluations={
+                  activeNpc.id === 'questmaster'
+                    ? questEvaluations
+                    : questEvaluations.filter((ev) => ev.quest.giverNpcId === activeNpc.id)
+                }
+                panelTitle={
+                  activeNpc.id === 'ranger'
+                    ? 'ภารกิจจากพรานป่าซิลแวน'
+                    : activeNpc.id === 'druid'
+                      ? 'ภารกิจจากดรูอิดเอลารา'
+                      : 'ภารกิจจากหัวหน้ากิลด์ไครอน'
+                }
                 goldCoins={playerGold}
                 feedbackMessage={npcQuestFeedback}
                 onAcceptQuest={handleNpcAcceptQuest}

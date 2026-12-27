@@ -1,4 +1,4 @@
-import {CheckCircle2, Circle, Sparkles, X} from 'lucide-react';
+import {CheckCircle2, Circle, Lock, Sparkles, X} from 'lucide-react';
 import {useEffect} from 'react';
 import type {QuestEvaluationResult, QuestType} from '../../types/rpg';
 import {PixelCoinIcon, QuestItemPixelSprite} from './QuestIconSprite';
@@ -262,7 +262,13 @@ export function QuestDetailModal({
                 ความคืบหน้า {currentCount}/{targetCount} ({progressPercent}%)
               </span>
             )}
-            {status === 'available' && (
+            {status === 'available' && evaluation.isLocked && (
+              <span className="text-[#9AA6D6] truncate inline-flex items-center gap-1">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>ต้องทำภารกิจก่อนหน้าให้เสร็จก่อนจึงจะรับได้</span>
+              </span>
+            )}
+            {status === 'available' && !evaluation.isLocked && (
               <span className="text-[#BFDBFE] truncate">
                 รับภารกิจเพื่อเริ่มบันทึกความคืบหน้า
               </span>
@@ -278,7 +284,18 @@ export function QuestDetailModal({
               ปิด
             </button>
 
-            {status === 'available' && (
+            {status === 'available' && evaluation.isLocked && (
+              <button
+                type="button"
+                disabled
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-[#161B36] text-[#9AA6D6] border-2 border-[#3B4472] px-4 sm:px-5 min-h-[44px] text-xs sm:text-sm font-semibold whitespace-nowrap cursor-not-allowed"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>ต้องทำภารกิจก่อนหน้าให้เสร็จ</span>
+              </button>
+            )}
+
+            {status === 'available' && !evaluation.isLocked && (
               <button
                 type="button"
                 onClick={() => onAcceptQuest(quest.id)}

@@ -80,7 +80,14 @@ export interface WorldPositionState {
   direction: Direction;
 }
 
-export type NpcId = 'elder' | 'merchant' | 'scholar' | 'questmaster' | 'blacksmith';
+export type NpcId =
+  | 'elder'
+  | 'merchant'
+  | 'scholar'
+  | 'questmaster'
+  | 'blacksmith'
+  | 'ranger'
+  | 'druid';
 
 export interface NpcDefinition {
   id: NpcId;
@@ -413,6 +420,7 @@ export interface QuestDefinition {
   type: QuestType;
   conditionSummaryThai: string;
   giverNpcId: NpcId;
+  prerequisiteQuestIds?: string[];
   conditions: QuestConditionSpec;
   rewards: QuestRewardSpec;
 }
@@ -427,6 +435,8 @@ export interface QuestEvaluationResult {
   quest: QuestDefinition;
   status: QuestStatus;
   isConditionMet: boolean;
+  isLocked?: boolean;
+  missingPrerequisiteQuestIds?: string[];
   currentCount: number;
   targetCount: number;
   progressPercent: number;
@@ -680,7 +690,9 @@ export type MonsterId =
   | 'goblin'
   | 'wolf'
   | 'skeleton'
-  | 'forest_guardian';
+  | 'forest_guardian'
+  | 'moss_sprite'
+  | 'ancient_treant';
 
 export type MonsterDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Boss';
 

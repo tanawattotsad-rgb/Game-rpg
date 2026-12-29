@@ -318,6 +318,7 @@ export interface LearningProgressData {
   inProgressLessonIds: string[];
   earnedLearningXp: number;
   lastSelectedSubjectId: SubjectId | null;
+  lessonCompletedAtById?: Record<string, string>;
   updatedAt: string;
 }
 
@@ -329,6 +330,28 @@ export interface QuizQuestion {
   choices: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanationThai: string;
+}
+
+export interface QuizQuestionAttemptRecord {
+  questionId: string;
+  lessonRefId?: string;
+  subjectId: SubjectId;
+  selectedIndex: number;
+  correctIndex: number;
+  isCorrect: boolean;
+}
+
+export interface QuestionPerformanceRecord {
+  questionId: string;
+  quizId: string;
+  subjectId: SubjectId;
+  lessonRefId?: string;
+  attempts: number;
+  correctCount: number;
+  wrongCount: number;
+  lastSelectedIndex?: number;
+  lastIsCorrect: boolean;
+  lastAttemptAt: string;
 }
 
 export interface SubjectQuizDefinition {
@@ -358,6 +381,8 @@ export interface QuizResultRecord {
   lastCompletedAt: string;
 }
 
+export type QuizAttemptMode = 'standard' | 'adaptive_review';
+
 export interface QuizAttemptHistoryItem {
   attemptId: string;
   quizId: string;
@@ -368,6 +393,8 @@ export interface QuizAttemptHistoryItem {
   correctCount: number;
   wrongCount: number;
   xpEarnedThisAttempt: number;
+  mode?: QuizAttemptMode;
+  questionResults?: QuizQuestionAttemptRecord[];
   completedAt: string;
 }
 
@@ -379,6 +406,7 @@ export interface QuizSaveData {
   resultsByQuizId: Record<string, QuizResultRecord>;
   claimedExpQuizIds: string[];
   attemptHistory: QuizAttemptHistoryItem[];
+  questionStatsById?: Record<string, QuestionPerformanceRecord>;
   totalQuizXpEarned: number;
   updatedAt: string;
 }

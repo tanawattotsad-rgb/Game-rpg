@@ -10,10 +10,12 @@ import {
   LEARNING_SUBJECTS,
 } from '../../data/learningData';
 import {getQuizBySubjectId, SUBJECT_QUIZZES} from '../../data/quizData';
+import {computeSkillTreePassiveBonuses} from '../../data/skillTreeData';
 import {canOccupyPosition, INITIAL_WORLD_POSITION} from '../../data/worldMapData';
 import type {
   LearningProgressData,
   LessonBlueprint,
+  QuizAttemptMode,
   QuizSaveData,
   SavedCharacterRecord,
   SubjectDefinition,
@@ -24,6 +26,11 @@ import {
   computeEffectiveCharacterStats,
 } from '../../utils/characterProgression';
 import {
+  buildLearningAnalyticsReport,
+  getAdaptiveReviewQuestionsForQuiz,
+  type LearningRecommendation,
+} from '../../utils/learningAnalytics';
+import {
   completeLessonAndSave,
   computeCombinedCharacterXp,
   loadCombatSaveState,
@@ -31,6 +38,7 @@ import {
   loadLearningProgress,
   loadQuestSaveState,
   loadQuizSaveState,
+  loadSkillTreeSaveState,
   loadWorldSaveState,
   recordQuizAttemptAndSave,
   saveLearningProgress,
@@ -41,6 +49,7 @@ import {
   type LevelUpEventData,
 } from '../quest/RewardCelebrationModal';
 import {LearningHubHeader} from './LearningHubHeader';
+import {LearningInsightsPanel} from './LearningInsightsPanel';
 import {LessonContentView} from './LessonContentView';
 import {LessonListView} from './LessonListView';
 import {QuizSessionView} from './QuizSessionView';
@@ -79,6 +88,8 @@ export function LearningHubView({
   const [subView, setSubView] = useState<LearningSubView>('hub');
   const [activeSubjectId, setActiveSubjectId] = useState<SubjectId | null>(null);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [quizMode, setQuizMode] = useState<QuizAttemptMode>('standard');
+  const [activeReviewQuestionIds, setActiveReviewQuestionIds] = useState<string[]>([]);
   const [lastCompletedLessonNotice, setLastCompletedLessonNotice] = useState<{
     lessonId: string;
     xpEarned: number;
@@ -103,6 +114,8 @@ export function LearningHubView({
     setSubView('hub');
     setActiveSubjectId(null);
     setActiveLessonId(null);
+    setQuizMode('standard');
+    setActiveReviewQuestionIds([]);
     setLastCompletedLessonNotice(null);
     setLevelUpBannerData(null);
   }, [character]);
@@ -143,6 +156,21 @@ export function LearningHubView({
   const clearedQuizCount = SUBJECT_QUIZZES.filter(
     (q) => quizSave.resultsByQuizId[q.id] !== undefined,
   ).length;
+
+  const analyticsReport = buildLearningAnalyticsReport({
+    learningProgress,
+    quizSave,
+    questSave,
+    worldSave,
+    combatSave,
+  });
+
+  const activeSubjectReviewQuestions = activeSubjectQuiz
+    ? getAdaptiveReviewQuestionsForQuiz(
+        activeSubjectQuiz,
+        quizSave.questionStatsById,
+      )
+    : [];
 
   const scrollTopSmooth = () => {
     window.scrollTo({top: 0, behavior: 'smooth'});
@@ -199,11 +227,17 @@ export function LearningHubView({
     }
 
     const invSave = loadInventorySaveState(character, updatedTotalXp);
+    const skillTreeSave = loadSkillTreeSaveState(character);
+    const skillTreePassiveBonuses = computeSkillTreePassiveBonuses(
+      character.classId,
+      skillTreeSave.ranksBySkillId,
+    );
     const nextEff = computeEffectiveCharacterStats(
       character.classId,
       updatedTotalXp,
       invSave.equipped,
       invSave.items,
+      skillTreePassiveBonuses,
     );
     const savedWorld = saveWorldSaveState({
       ...worldSave,
@@ -276,11 +310,98 @@ export function LearningHubView({
   const handleStartQuiz = () => {
     if (!activeSubject || !activeSubjectQuiz) return;
     onPlayClick();
+    setQuizMode('standard');
+    setActiveReviewQuestionIds([]);
     setSubView('quiz');
     scrollTopSmooth();
   };
 
-  const handleFinishQuiz = (correctCount: number) => {
+  const handleStartAdaptiveReview = (subjectOverride?: SubjectDefinition) => {
+    const targetSubject = subjectOverride ?? activeSubject;
+    if (!targetSubject) return;
+    const quiz = getQuizBySubjectId(targetSubject.id);
+    if (!quiz) return;
+    const reviewQs = getAdaptiveReviewQuestionsForQuiz(
+      quiz,
+      quizSave.questionStatsById,
+    );
+    if (reviewQs.length === 0) return;
+
+    onPlayClick();
+    setActiveSubjectId(targetSubject.id);
+    setActiveLessonId(null);
+    setQuizMode('adaptive_review');
+    setActiveReviewQuestionIds(reviewQs.map((q) => q.id));
+    setSubView('quiz');
+    scrollTopSmooth();
+  };
+
+  const handleReviewLessonFromQuiz = (lessonId: string) => {
+    if (!activeSubject) return;
+    const lesson = getLessonById(activeSubject.id, lessonId);
+    if (!lesson) return;
+    onPlayClick();
+    setQuizMode('standard');
+    setActiveReviewQuestionIds([]);
+    setActiveLessonId(lesson.id);
+    setLastCompletedLessonNotice(null);
+    setSubView('lesson-content');
+    scrollTopSmooth();
+  };
+
+  const handleSelectRecommendation = (rec: LearningRecommendation) => {
+    const subject = getSubjectById(rec.subjectId);
+    if (!subject) return;
+    const updated = saveLearningProgress({
+      ...learningProgress,
+      lastSelectedSubjectId: subject.id,
+    });
+    setLearningProgress(updated);
+    setActiveSubjectId(subject.id);
+
+    if (rec.actionType === 'open_review') {
+      handleStartAdaptiveReview(subject);
+      return;
+    }
+
+    if (rec.actionType === 'open_quiz') {
+      const quiz = getQuizBySubjectId(subject.id);
+      if (!quiz) return;
+      onPlayClick();
+      setActiveLessonId(null);
+      setQuizMode('standard');
+      setActiveReviewQuestionIds([]);
+      setSubView('quiz');
+      scrollTopSmooth();
+      return;
+    }
+
+    if (rec.lessonId) {
+      const lesson = getLessonById(subject.id, rec.lessonId);
+      if (lesson) {
+        if (isLessonUnlocked(subject, lesson, updated.completedLessonIds)) {
+          handleSelectLesson(lesson);
+        } else {
+          onPlayClick();
+          setActiveLessonId(null);
+          setSubView('lesson-list');
+          scrollTopSmooth();
+        }
+        return;
+      }
+    }
+
+    handleEnterSubject(subject);
+  };
+
+  const handleFinishQuiz = (
+    correctCount: number,
+    details: {
+      submittedAnswers: Record<string, number>;
+      mode: QuizAttemptMode;
+      targetQuestionIds: string[];
+    },
+  ) => {
     if (!activeSubjectQuiz) {
       return {
         xpEarnedThisAttempt: 0,
@@ -295,6 +416,11 @@ export function LearningHubView({
       quizSave,
       activeSubjectQuiz,
       correctCount,
+      {
+        submittedAnswers: details.submittedAnswers,
+        mode: details.mode,
+        targetQuestionIds: details.targetQuestionIds,
+      },
     );
     setQuizSave(result.nextSave);
 
@@ -306,7 +432,7 @@ export function LearningHubView({
       combatXp: combatSave.totalCombatXpEarned,
     });
 
-    if (result.xpEarnedThisAttempt > 0) {
+    if (details.mode !== 'adaptive_review' && result.xpEarnedThisAttempt > 0) {
       applyAcademyLevelUp(prevLevel, updatedTotalXp);
     }
 
@@ -321,6 +447,8 @@ export function LearningHubView({
     onPlayClick();
     setSubView('hub');
     setActiveLessonId(null);
+    setQuizMode('standard');
+    setActiveReviewQuestionIds([]);
     scrollTopSmooth();
   };
 
@@ -328,6 +456,8 @@ export function LearningHubView({
     onPlayClick();
     setSubView('lesson-list');
     setActiveLessonId(null);
+    setQuizMode('standard');
+    setActiveReviewQuestionIds([]);
     scrollTopSmooth();
   };
 
@@ -356,6 +486,12 @@ export function LearningHubView({
               earnedLearningXp={academyEarnedXp}
               onBackToWorld={onBackToWorld}
               onOpenQuestBoard={onOpenQuestBoard}
+            />
+
+            {/* Phase 8: Compact AI Learning Insights & Recommendations */}
+            <LearningInsightsPanel
+              report={analyticsReport}
+              onSelectRecommendation={handleSelectRecommendation}
             />
 
             {/* Subject Section Intro & Saved Selection + Quiz Summary Strip */}
@@ -441,9 +577,11 @@ export function LearningHubView({
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[#9AA6D6]">
                           <span>
-                            {item.xpEarnedThisAttempt > 0
-                              ? `ได้รับ +${item.xpEarnedThisAttempt} EXP`
-                              : 'ฝึกทบทวน (ไม่รับ EXP ซ้ำ)'}
+                            {item.mode === 'adaptive_review'
+                              ? 'ทบทวนข้อผิด (ไม่รับ EXP ซ้ำ)'
+                              : item.xpEarnedThisAttempt > 0
+                                ? `ได้รับ +${item.xpEarnedThisAttempt} EXP`
+                                : 'ฝึกทบทวน (ไม่รับ EXP ซ้ำ)'}
                           </span>
                           <span className="tabular-nums">
                             {new Date(item.completedAt).toLocaleTimeString('th-TH', {
@@ -472,7 +610,9 @@ export function LearningHubView({
                 ? quizSave.resultsByQuizId[activeSubjectQuiz.id]
                 : undefined
             }
+            reviewQuestionCount={activeSubjectReviewQuestions.length}
             onStartQuiz={handleStartQuiz}
+            onStartAdaptiveReview={() => handleStartAdaptiveReview(activeSubject)}
             onSelectLesson={handleSelectLesson}
             onBackToHub={handleBackToHub}
           />
@@ -496,11 +636,21 @@ export function LearningHubView({
 
         {subView === 'quiz' && activeSubject && activeSubjectQuiz && (
           <QuizSessionView
+            key={`${activeSubjectQuiz.id}-${quizMode}-${activeReviewQuestionIds.join(',')}`}
             subject={activeSubject}
             quiz={activeSubjectQuiz}
             existingRecord={quizSave.resultsByQuizId[activeSubjectQuiz.id]}
             heroClassId={character.classId}
             totalXpBeforeQuiz={totalCombinedXp}
+            mode={quizMode}
+            reviewQuestions={
+              quizMode === 'adaptive_review'
+                ? activeSubjectQuiz.questions.filter((q) =>
+                    activeReviewQuestionIds.includes(q.id),
+                  )
+                : undefined
+            }
+            onReviewLesson={handleReviewLessonFromQuiz}
             onFinishQuiz={handleFinishQuiz}
             onBackToSubject={handleBackToList}
             onPlaySelect={onPlayClick}

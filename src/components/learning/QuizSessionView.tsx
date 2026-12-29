@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   RotateCcw,
@@ -10,8 +11,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import {useRef, useState} from 'react';
+import {getLessonById} from '../../data/learningData';
 import type {
   CharacterClassId,
+  QuizAttemptMode,
+  QuizQuestion,
   QuizResultRecord,
   SubjectDefinition,
   SubjectQuizDefinition,
@@ -30,7 +34,17 @@ interface QuizSessionViewProps {
   existingRecord?: QuizResultRecord;
   heroClassId: CharacterClassId;
   totalXpBeforeQuiz: number;
-  onFinishQuiz: (correctCount: number) => QuizFinishOutcome;
+  mode?: QuizAttemptMode;
+  reviewQuestions?: QuizQuestion[];
+  onReviewLesson?: (lessonId: string) => void;
+  onFinishQuiz: (
+    correctCount: number,
+    details: {
+      submittedAnswers: Record<string, number>;
+      mode: QuizAttemptMode;
+      targetQuestionIds: string[];
+    },
+  ) => QuizFinishOutcome;
   onBackToSubject: () => void;
   onPlaySelect: () => void;
   onPlaySuccess: () => void;
@@ -64,6 +78,9 @@ export function QuizSessionView({
   existingRecord,
   heroClassId,
   totalXpBeforeQuiz,
+  mode = 'standard',
+  reviewQuestions,
+  onReviewLesson,
   onFinishQuiz,
   onBackToSubject,
   onPlaySelect,
@@ -77,7 +94,9 @@ export function QuizSessionView({
   const [resultSummary, setResultSummary] = useState<ComputedResultSummary | null>(null);
   const attemptCompletedRef = useRef(false);
 
-  const questions = quiz.questions;
+  const isAdaptiveReview =
+    mode === 'adaptive_review' && Boolean(reviewQuestions && reviewQuestions.length > 0);
+  const questions = isAdaptiveReview ? reviewQuestions! : quiz.questions;
   const currentQuestion = questions[currentIndex];
   const totalQuestions = questions.length;
   const answeredCount = Object.keys(submittedAnswers).length;
@@ -144,7 +163,11 @@ export function QuizSessionView({
     const percent = maxScore > 0 ? Math.round((finalCorrect / maxScore) * 100) : 0;
 
     const prevProg = computeCharacterProgression(heroClassId, totalXpBeforeQuiz);
-    const outcome = onFinishQuiz(finalCorrect);
+    const outcome = onFinishQuiz(finalCorrect, {
+      submittedAnswers,
+      mode: isAdaptiveReview ? 'adaptive_review' : 'standard',
+      targetQuestionIds: questions.map((q) => q.id),
+    });
     const nextProg = computeCharacterProgression(heroClassId, outcome.newTotalXp);
 
     if (percent >= quiz.passingPercent) {
@@ -223,17 +246,22 @@ export function QuizSessionView({
                   className="font-pixel text-[10px] sm:text-xs uppercase"
                   style={{color: subject.accentHex}}
                 >
-                  {subject.englishName} · QUIZ RESULT
+                  {subject.englishName} ·{' '}
+                  {isAdaptiveReview ? 'ADAPTIVE REVIEW RESULT' : 'QUIZ RESULT'}
                 </p>
                 <h1 className="text-lg sm:text-2xl font-bold text-white leading-snug">
-                  {quiz.titleThai}
+                  {isAdaptiveReview ? `ทบทวนข้อที่เคยผิด · ${subject.thaiName}` : quiz.titleThai}
                 </h1>
                 <p
                   className={`text-sm font-bold mt-1 ${
                     passed ? 'text-[#2EE59D]' : 'text-[#F5B82E]'
                   }`}
                 >
-                  {tierTitle}
+                  {isAdaptiveReview
+                    ? resultSummary.wrongCount === 0
+                      ? 'ทบทวนครบและตอบถูกทุกข้อแล้ว!'
+                      : 'แนะนำอ่านบทเรียนที่เกี่ยวข้องด้านล่างแล้วลองทบทวนอีกครั้ง'
+                    : tierTitle}
                 </p>
               </div>
             </div>
@@ -301,7 +329,15 @@ export function QuizSessionView({
               </span>
             </div>
 
-            {resultSummary.xpEarnedThisAttempt > 0 ? (
+            {isAdaptiveReview ? (
+              <p className="text-xs sm:text-sm text-[#C8D0F0] leading-relaxed inline-flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  โหมดทบทวนข้อที่เคยผิด (Adaptive Review) บันทึกความแม่นยำจริงรายข้อแล้ว และ
+                  <strong className="text-white"> ไม่แจก EXP, Gold หรือรางวัลเควสซ้ำ</strong>
+                </span>
+              </p>
+            ) : resultSummary.xpEarnedThisAttempt > 0 ? (
               <p className="text-xs sm:text-sm text-[#D6DDF8] leading-relaxed">
                 ยินดีด้วย! ระบบบันทึก <strong className="text-[#F5B82E]">+{resultSummary.xpEarnedThisAttempt} EXP</strong>{' '}
                 เข้าสู่ระบบ Level ของตัวละครแล้ว (ปัจจุบันอยู่ระดับ{' '}
@@ -361,6 +397,56 @@ export function QuizSessionView({
             )}
           </div>
 
+          {/* Missed Questions Linked to Related Lessons */}
+          {(() => {
+            const missed = questions.filter((q) => {
+              const ans = submittedAnswers[q.id];
+              return ans !== undefined && ans !== q.correctIndex;
+            });
+            if (missed.length === 0) return null;
+            return (
+              <div className="pixel-frame p-3.5 sm:p-4 bg-[#18142C] border-[#F87171]/60 space-y-2.5">
+                <h2 className="font-pixel text-xs text-[#FCA5A5] inline-flex items-center gap-2">
+                  <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>ข้อที่ตอบผิดในรอบนี้ ({missed.length} ข้อ) · กดกลับไปทบทวนบทเรียนได้ทันที</span>
+                </h2>
+                <ul className="space-y-2">
+                  {missed.map((q) => {
+                    const lessonDef = q.lessonRefId
+                      ? getLessonById(subject.id, q.lessonRefId)
+                      : undefined;
+                    return (
+                      <li
+                        key={q.id}
+                        className="p-2.5 bg-[#0D1021] border border-[#2C3668] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs sm:text-sm font-semibold text-white">
+                            {q.promptThai}
+                          </p>
+                          <p className="text-[11px] text-[#9AA6D6]">
+                            เฉลย: {CHOICE_LABELS[q.correctIndex]}. {q.choices[q.correctIndex]}
+                            {lessonDef ? ` · บทที่ ${lessonDef.order}: ${lessonDef.titleThai}` : ''}
+                          </p>
+                        </div>
+                        {lessonDef && onReviewLesson && (
+                          <button
+                            type="button"
+                            onClick={() => onReviewLesson(lessonDef.id)}
+                            className="pixel-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-bold shrink-0 cursor-pointer whitespace-nowrap"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-[#F5B82E] shrink-0" aria-hidden="true" />
+                            <span>ทบทวนบทเรียนนี้</span>
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })()}
+
           {/* Result Actions */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button
@@ -417,20 +503,29 @@ export function QuizSessionView({
           <div className="[@media(orientation:landscape)_and_(max-height:560px)]:col-span-7 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-pixel" style={{color: subject.accentHex}}>
-                {subject.thaiName} · {quiz.titleEnglish}
+                {subject.thaiName} ·{' '}
+                {isAdaptiveReview ? 'ADAPTIVE REVIEW' : quiz.titleEnglish}
               </span>
               <span className="text-[#9AA6D6] tabular-nums">
                 ตอบถูกแล้ว {runningCorrectCount} ข้อ
               </span>
             </div>
             <h1 className="text-base sm:text-xl font-bold text-white leading-snug">
-              {quiz.titleThai}
+              {isAdaptiveReview
+                ? `ทบทวนข้อที่เคยผิด (${totalQuestions} ข้อ) · ${subject.thaiName}`
+                : quiz.titleThai}
             </h1>
 
-            {existingRecord?.claimedExp && (
+            {isAdaptiveReview ? (
               <p className="text-xs text-[#7DD3FC]">
-                ชุดข้อสอบนี้รับ EXP ไปแล้ว (+{existingRecord.xpAwarded} EXP) · รอบนี้ฝึกซ้อมและบันทึกสถิติคะแนนใหม่
+                โหมดทบทวนข้อที่เคยผิด · บันทึกความแม่นยำจริงโดยไม่แจก EXP หรือรางวัลเควสซ้ำ
               </p>
+            ) : (
+              existingRecord?.claimedExp && (
+                <p className="text-xs text-[#7DD3FC]">
+                  ชุดข้อสอบนี้รับ EXP ไปแล้ว (+{existingRecord.xpAwarded} EXP) · รอบนี้ฝึกซ้อมและบันทึกสถิติคะแนนใหม่
+                </p>
+              )
             )}
           </div>
 
@@ -500,6 +595,25 @@ export function QuizSessionView({
               <p className="text-xs sm:text-sm leading-relaxed text-white/95">
                 <strong>คำอธิบาย:</strong> {currentQuestion.explanationThai}
               </p>
+              {!isCurrentCorrect &&
+                currentQuestion.lessonRefId &&
+                onReviewLesson && (() => {
+                  const lessonDef = getLessonById(
+                    subject.id,
+                    currentQuestion.lessonRefId,
+                  );
+                  if (!lessonDef) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onReviewLesson(lessonDef.id)}
+                      className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] bg-[#0D1021] border border-[#F5B82E] text-[#FDE68A] text-xs font-bold cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>เปิดทบทวน: บทที่ {lessonDef.order} {lessonDef.titleThai}</span>
+                    </button>
+                  );
+                })()}
             </div>
           )}
         </div>

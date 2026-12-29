@@ -26,7 +26,11 @@ import type {
   QuestClaimHistoryItem,
   QuestInventoryEntry,
   QuestSaveData,
+  QuestionPerformanceRecord,
   QuizAttemptHistoryItem,
+  QuizAttemptMode,
+  QuizQuestion,
+  QuizQuestionAttemptRecord,
   QuizResultRecord,
   QuizSaveData,
   SavedCharacterRecord,
@@ -739,6 +743,22 @@ export function loadLearningProgress(
         ? parsed.updatedAt
         : new Date().toISOString();
 
+    const lessonCompletedAtById: Record<string, string> = {};
+    if (
+      parsed.lessonCompletedAtById &&
+      typeof parsed.lessonCompletedAtById === 'object'
+    ) {
+      for (const [lessonId, iso] of Object.entries(parsed.lessonCompletedAtById)) {
+        if (
+          completedSet.has(lessonId) &&
+          typeof iso === 'string' &&
+          !Number.isNaN(Date.parse(iso))
+        ) {
+          lessonCompletedAtById[lessonId] = iso;
+        }
+      }
+    }
+
     return {
       version: 1,
       characterId: character.characterId,
@@ -748,6 +768,9 @@ export function loadLearningProgress(
       inProgressLessonIds,
       earnedLearningXp,
       lastSelectedSubjectId,
+      ...(Object.keys(lessonCompletedAtById).length > 0
+        ? {lessonCompletedAtById}
+        : {}),
       updatedAt,
     };
   } catch {
@@ -771,6 +794,19 @@ export function saveLearningProgress(
     ),
   );
 
+  const lessonCompletedAtById: Record<string, string> = {};
+  if (data.lessonCompletedAtById && typeof data.lessonCompletedAtById === 'object') {
+    for (const [lessonId, iso] of Object.entries(data.lessonCompletedAtById)) {
+      if (
+        completedSet.has(lessonId) &&
+        typeof iso === 'string' &&
+        !Number.isNaN(Date.parse(iso))
+      ) {
+        lessonCompletedAtById[lessonId] = iso;
+      }
+    }
+  }
+
   const clean: LearningProgressData = {
     version: 1,
     characterId: data.characterId,
@@ -783,6 +819,9 @@ export function saveLearningProgress(
       data.lastSelectedSubjectId && VALID_SUBJECT_IDS.includes(data.lastSelectedSubjectId)
         ? data.lastSelectedSubjectId
         : null,
+    ...(Object.keys(lessonCompletedAtById).length > 0
+      ? {lessonCompletedAtById}
+      : {}),
     updatedAt: new Date().toISOString(),
   };
 
@@ -853,6 +892,10 @@ export function completeLessonAndSave(
     lastSelectedSubjectId: lesson.subjectId,
     completedLessonIds: nextCompleted,
     inProgressLessonIds: nextInProgress,
+    lessonCompletedAtById: {
+      ...(currentProgress.lessonCompletedAtById ?? {}),
+      [lessonId]: new Date().toISOString(),
+    },
   });
 
   return {
@@ -949,6 +992,16 @@ function sanitizeQuizSave(
   }
   const claimedExpQuizIds = Array.from(claimedSet);
 
+  const validQuestionMap = new Map<
+    string,
+    {question: QuizQuestion; subjectId: SubjectId}
+  >();
+  for (const quizDef of SUBJECT_QUIZZES) {
+    for (const q of quizDef.questions) {
+      validQuestionMap.set(q.id, {question: q, subjectId: quizDef.subjectId});
+    }
+  }
+
   const cleanHistory: QuizAttemptHistoryItem[] = Array.isArray(raw.attemptHistory)
     ? raw.attemptHistory
         .filter((item): item is QuizAttemptHistoryItem => {
@@ -964,14 +1017,57 @@ function sanitizeQuizSave(
         .slice(0, 30)
         .map((item) => {
           const quizDef = validQuizMap.get(item.quizId)!;
-          const maxScore = quizDef.questions.length;
+          const mode: QuizAttemptMode =
+            item.mode === 'adaptive_review' ? 'adaptive_review' : 'standard';
+          const rawMax =
+            typeof item.maxScore === 'number' && Number.isFinite(item.maxScore) && item.maxScore > 0
+              ? Math.min(quizDef.questions.length, Math.max(1, Math.floor(item.maxScore)))
+              : quizDef.questions.length;
+          const maxScore = mode === 'adaptive_review' ? rawMax : quizDef.questions.length;
           const score = Math.min(maxScore, Math.max(0, Math.floor(item.score)));
           const percent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
           const xpEarnedThisAttempt =
-            typeof item.xpEarnedThisAttempt === 'number' &&
-            Number.isFinite(item.xpEarnedThisAttempt)
-              ? Math.min(quizDef.maxXpReward, Math.max(0, Math.floor(item.xpEarnedThisAttempt)))
-              : 0;
+            mode === 'adaptive_review'
+              ? 0
+              : typeof item.xpEarnedThisAttempt === 'number' &&
+                  Number.isFinite(item.xpEarnedThisAttempt)
+                ? Math.min(quizDef.maxXpReward, Math.max(0, Math.floor(item.xpEarnedThisAttempt)))
+                : 0;
+
+          let cleanQuestionResults: QuizQuestionAttemptRecord[] | undefined;
+          if (Array.isArray(item.questionResults)) {
+            const mapped: QuizQuestionAttemptRecord[] = [];
+            const seenQIds = new Set<string>();
+            for (const qr of item.questionResults) {
+              if (!qr || typeof qr !== 'object') continue;
+              const qMeta = validQuestionMap.get(qr.questionId);
+              if (!qMeta || qMeta.question.quizId !== item.quizId) continue;
+              if (seenQIds.has(qr.questionId)) continue;
+              if (
+                typeof qr.selectedIndex !== 'number' ||
+                !Number.isInteger(qr.selectedIndex) ||
+                qr.selectedIndex < 0 ||
+                qr.selectedIndex > 3
+              ) {
+                continue;
+              }
+              seenQIds.add(qr.questionId);
+              mapped.push({
+                questionId: qr.questionId,
+                ...(qMeta.question.lessonRefId
+                  ? {lessonRefId: qMeta.question.lessonRefId}
+                  : {}),
+                subjectId: qMeta.subjectId,
+                selectedIndex: qr.selectedIndex,
+                correctIndex: qMeta.question.correctIndex,
+                isCorrect: qr.selectedIndex === qMeta.question.correctIndex,
+              });
+            }
+            if (mapped.length > 0) {
+              cleanQuestionResults = mapped;
+            }
+          }
+
           return {
             attemptId: item.attemptId,
             quizId: item.quizId,
@@ -982,6 +1078,8 @@ function sanitizeQuizSave(
             correctCount: score,
             wrongCount: Math.max(0, maxScore - score),
             xpEarnedThisAttempt,
+            ...(mode === 'adaptive_review' ? {mode} : {}),
+            ...(cleanQuestionResults ? {questionResults: cleanQuestionResults} : {}),
             completedAt:
               typeof item.completedAt === 'string' &&
               !Number.isNaN(Date.parse(item.completedAt))
@@ -990,6 +1088,52 @@ function sanitizeQuizSave(
           };
         })
     : [];
+
+  const cleanQuestionStats: Record<string, QuestionPerformanceRecord> = {};
+  if (raw.questionStatsById && typeof raw.questionStatsById === 'object') {
+    for (const [qId, stat] of Object.entries(raw.questionStatsById)) {
+      const qMeta = validQuestionMap.get(qId);
+      if (!qMeta || !stat || typeof stat !== 'object') continue;
+      const attempts =
+        typeof stat.attempts === 'number' && Number.isFinite(stat.attempts) && stat.attempts >= 1
+          ? Math.floor(stat.attempts)
+          : 0;
+      if (attempts <= 0) continue;
+      const correctCount =
+        typeof stat.correctCount === 'number' && Number.isFinite(stat.correctCount)
+          ? Math.min(attempts, Math.max(0, Math.floor(stat.correctCount)))
+          : 0;
+      const wrongCount = Math.max(0, attempts - correctCount);
+      const lastSelectedIndex =
+        typeof stat.lastSelectedIndex === 'number' &&
+        Number.isInteger(stat.lastSelectedIndex) &&
+        stat.lastSelectedIndex >= 0 &&
+        stat.lastSelectedIndex <= 3
+          ? stat.lastSelectedIndex
+          : undefined;
+      cleanQuestionStats[qId] = {
+        questionId: qId,
+        quizId: qMeta.question.quizId,
+        subjectId: qMeta.subjectId,
+        ...(qMeta.question.lessonRefId
+          ? {lessonRefId: qMeta.question.lessonRefId}
+          : {}),
+        attempts,
+        correctCount,
+        wrongCount,
+        ...(lastSelectedIndex !== undefined ? {lastSelectedIndex} : {}),
+        lastIsCorrect:
+          lastSelectedIndex !== undefined
+            ? lastSelectedIndex === qMeta.question.correctIndex
+            : Boolean(stat.lastIsCorrect),
+        lastAttemptAt:
+          typeof stat.lastAttemptAt === 'string' &&
+          !Number.isNaN(Date.parse(stat.lastAttemptAt))
+            ? stat.lastAttemptAt
+            : new Date().toISOString(),
+      };
+    }
+  }
 
   // Recompute totalQuizXpEarned strictly from unique claimed quiz IDs to prevent tampering
   const totalQuizXpEarned = claimedExpQuizIds.reduce(
@@ -1005,6 +1149,9 @@ function sanitizeQuizSave(
     resultsByQuizId: cleanResults,
     claimedExpQuizIds,
     attemptHistory: cleanHistory,
+    ...(Object.keys(cleanQuestionStats).length > 0
+      ? {questionStatsById: cleanQuestionStats}
+      : {}),
     totalQuizXpEarned,
     updatedAt:
       typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
@@ -1075,21 +1222,125 @@ export function recordQuizAttemptAndSave(
   currentSave: QuizSaveData,
   quiz: SubjectQuizDefinition,
   correctCount: number,
+  options?: {
+    submittedAnswers?: Record<string, number>;
+    mode?: QuizAttemptMode;
+    targetQuestionIds?: string[];
+  },
 ): {
   nextSave: QuizSaveData;
   attempt: QuizAttemptHistoryItem;
   xpEarnedThisAttempt: number;
   alreadyClaimedBefore: boolean;
 } {
-  const maxScore = quiz.questions.length;
-  const clampedScore = Math.min(maxScore, Math.max(0, Math.floor(correctCount)));
+  const mode: QuizAttemptMode =
+    options?.mode === 'adaptive_review' ? 'adaptive_review' : 'standard';
+  const nowIso = new Date().toISOString();
+
+  const targetQuestions =
+    mode === 'adaptive_review' && options?.targetQuestionIds?.length
+      ? quiz.questions.filter((q) => options.targetQuestionIds!.includes(q.id))
+      : quiz.questions;
+
+  const activeQuestions =
+    targetQuestions.length > 0 ? targetQuestions : quiz.questions;
+
+  // Build verified per-question records when actual answers are supplied
+  const questionResults: QuizQuestionAttemptRecord[] = [];
+  if (options?.submittedAnswers && typeof options.submittedAnswers === 'object') {
+    for (const q of activeQuestions) {
+      const selected = options.submittedAnswers[q.id];
+      if (
+        typeof selected !== 'number' ||
+        !Number.isInteger(selected) ||
+        selected < 0 ||
+        selected > 3
+      ) {
+        continue;
+      }
+      questionResults.push({
+        questionId: q.id,
+        ...(q.lessonRefId ? {lessonRefId: q.lessonRefId} : {}),
+        subjectId: quiz.subjectId,
+        selectedIndex: selected,
+        correctIndex: q.correctIndex,
+        isCorrect: selected === q.correctIndex,
+      });
+    }
+  }
+
+  // Merge verified question outcomes into persistent per-question stats
+  const nextQuestionStats: Record<string, QuestionPerformanceRecord> = {
+    ...(currentSave.questionStatsById ?? {}),
+  };
+  for (const qr of questionResults) {
+    const prev = nextQuestionStats[qr.questionId];
+    const attempts = (prev?.attempts ?? 0) + 1;
+    const prevCorrect = prev?.correctCount ?? 0;
+    const correctTotal = prevCorrect + (qr.isCorrect ? 1 : 0);
+    nextQuestionStats[qr.questionId] = {
+      questionId: qr.questionId,
+      quizId: quiz.id,
+      subjectId: quiz.subjectId,
+      ...(qr.lessonRefId ? {lessonRefId: qr.lessonRefId} : {}),
+      attempts,
+      correctCount: correctTotal,
+      wrongCount: Math.max(0, attempts - correctTotal),
+      lastSelectedIndex: qr.selectedIndex,
+      lastIsCorrect: qr.isCorrect,
+      lastAttemptAt: nowIso,
+    };
+  }
+
+  const maxScore = activeQuestions.length;
+  const computedCorrectFromAnswers =
+    questionResults.length > 0
+      ? questionResults.filter((qr) => qr.isCorrect).length
+      : correctCount;
+  const clampedScore = Math.min(
+    maxScore,
+    Math.max(0, Math.floor(computedCorrectFromAnswers)),
+  );
   const wrongCount = Math.max(0, maxScore - clampedScore);
   const percent = maxScore > 0 ? Math.round((clampedScore / maxScore) * 100) : 0;
-  const nowIso = new Date().toISOString();
 
   const existingRecord = currentSave.resultsByQuizId[quiz.id];
   const alreadyClaimedBefore =
     currentSave.claimedExpQuizIds.includes(quiz.id) || Boolean(existingRecord?.claimedExp);
+
+  // Adaptive review NEVER awards EXP, claims EXP, or modifies quest-facing resultsByQuizId
+  if (mode === 'adaptive_review') {
+    const attempt: QuizAttemptHistoryItem = {
+      attemptId: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      quizId: quiz.id,
+      subjectId: quiz.subjectId,
+      score: clampedScore,
+      maxScore,
+      percent,
+      correctCount: clampedScore,
+      wrongCount,
+      xpEarnedThisAttempt: 0,
+      mode: 'adaptive_review',
+      ...(questionResults.length > 0 ? {questionResults} : {}),
+      completedAt: nowIso,
+    };
+
+    const nextSave = saveQuizSaveState(
+      {
+        ...currentSave,
+        questionStatsById: nextQuestionStats,
+        attemptHistory: [attempt, ...currentSave.attemptHistory].slice(0, 30),
+      },
+      character,
+    );
+
+    return {
+      nextSave,
+      attempt,
+      xpEarnedThisAttempt: 0,
+      alreadyClaimedBefore,
+    };
+  }
 
   const potentialXp = calculateQuizXpReward(quiz, clampedScore);
   const xpEarnedThisAttempt = alreadyClaimedBefore ? 0 : potentialXp;
@@ -1124,6 +1375,8 @@ export function recordQuizAttemptAndSave(
     correctCount: clampedScore,
     wrongCount,
     xpEarnedThisAttempt,
+    mode: 'standard',
+    ...(questionResults.length > 0 ? {questionResults} : {}),
     completedAt: nowIso,
   };
 
@@ -1139,6 +1392,7 @@ export function recordQuizAttemptAndSave(
         [quiz.id]: updatedRecord,
       },
       claimedExpQuizIds: nextClaimedIds,
+      questionStatsById: nextQuestionStats,
       attemptHistory: [attempt, ...currentSave.attemptHistory].slice(0, 30),
     },
     character,

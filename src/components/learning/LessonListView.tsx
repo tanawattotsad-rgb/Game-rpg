@@ -7,6 +7,7 @@ import {
   Clock,
   Lock,
   PlayCircle,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -27,7 +28,9 @@ interface LessonListViewProps {
   inProgressLessonIds: string[];
   subjectQuiz?: SubjectQuizDefinition;
   quizResult?: QuizResultRecord;
+  reviewQuestionCount?: number;
   onStartQuiz?: () => void;
+  onStartAdaptiveReview?: () => void;
   onSelectLesson: (lesson: LessonBlueprint) => void;
   onBackToHub: () => void;
 }
@@ -38,7 +41,9 @@ export function LessonListView({
   inProgressLessonIds,
   subjectQuiz,
   quizResult,
+  reviewQuestionCount = 0,
   onStartQuiz,
+  onStartAdaptiveReview,
   onSelectLesson,
   onBackToHub,
 }: LessonListViewProps) {
@@ -186,14 +191,26 @@ export function LessonListView({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onStartQuiz}
-            className="pixel-btn-primary w-full md:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-xs sm:text-sm font-bold shrink-0 cursor-pointer whitespace-nowrap"
-          >
-            <ClipboardCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{quizResult ? 'ทำข้อสอบอีกครั้ง' : 'เริ่มทำแบบทดสอบ'}</span>
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
+            {reviewQuestionCount > 0 && onStartAdaptiveReview && (
+              <button
+                type="button"
+                onClick={onStartAdaptiveReview}
+                className="pixel-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] text-xs sm:text-sm font-bold shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4 text-[#F87171] shrink-0" aria-hidden="true" />
+                <span>ทบทวนข้อผิด ({reviewQuestionCount})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onStartQuiz}
+              className="pixel-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-xs sm:text-sm font-bold shrink-0 cursor-pointer whitespace-nowrap"
+            >
+              <ClipboardCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{quizResult ? 'ทำข้อสอบอีกครั้ง' : 'เริ่มทำแบบทดสอบ'}</span>
+            </button>
+          </div>
         </section>
       )}
 

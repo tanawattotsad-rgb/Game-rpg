@@ -1,4 +1,5 @@
-import {lazy, Suspense, useEffect, useState} from 'react';
+import {Suspense, useEffect, useState} from 'react';
+import {ChunkErrorBoundary} from './components/ChunkErrorBoundary';
 import {CharacterRosterSection} from './components/CharacterRosterSection';
 import {Footer} from './components/Footer';
 import {GameSystemsSection} from './components/GameSystemsSection';
@@ -6,53 +7,54 @@ import {HeroSection} from './components/HeroSection';
 import {Navbar} from './components/Navbar';
 import {OrientationBanner} from './components/OrientationBanner';
 import {RoadmapPhaseSection} from './components/RoadmapPhaseSection';
+import {lazyWithRetry} from './utils/lazyWithRetry';
 
-const CharacterCreatedView = lazy(() =>
+const CharacterCreatedView = lazyWithRetry(() =>
   import('./components/CharacterCreatedView').then((m) => ({
     default: m.CharacterCreatedView,
   })),
 );
-const CharacterSelectionView = lazy(() =>
+const CharacterSelectionView = lazyWithRetry(() =>
   import('./components/CharacterSelectionView').then((m) => ({
     default: m.CharacterSelectionView,
   })),
 );
-const LearningHubView = lazy(() =>
+const LearningHubView = lazyWithRetry(() =>
   import('./components/learning/LearningHubView').then((m) => ({
     default: m.LearningHubView,
   })),
 );
-const QuestBoardView = lazy(() =>
+const QuestBoardView = lazyWithRetry(() =>
   import('./components/quest/QuestBoardView').then((m) => ({
     default: m.QuestBoardView,
   })),
 );
-const InventoryEquipmentView = lazy(() =>
+const InventoryEquipmentView = lazyWithRetry(() =>
   import('./components/inventory/InventoryEquipmentView').then((m) => ({
     default: m.InventoryEquipmentView,
   })),
 );
-const ShopView = lazy(() =>
+const ShopView = lazyWithRetry(() =>
   import('./components/shop/ShopView').then((m) => ({
     default: m.ShopView,
   })),
 );
-const BlacksmithForgeView = lazy(() =>
+const BlacksmithForgeView = lazyWithRetry(() =>
   import('./components/blacksmith/BlacksmithForgeView').then((m) => ({
     default: m.BlacksmithForgeView,
   })),
 );
-const GameWorld = lazy(() =>
+const GameWorld = lazyWithRetry(() =>
   import('./components/world/GameWorld').then((m) => ({
     default: m.GameWorld,
   })),
 );
-const BattleArenaView = lazy(() =>
+const BattleArenaView = lazyWithRetry(() =>
   import('./components/combat/BattleArenaView').then((m) => ({
     default: m.BattleArenaView,
   })),
 );
-const SkillTreeView = lazy(() =>
+const SkillTreeView = lazyWithRetry(() =>
   import('./components/skill/SkillTreeView').then((m) => ({
     default: m.SkillTreeView,
   })),
@@ -313,6 +315,7 @@ export default function App() {
       />
 
       <main className="flex-1">
+        <ChunkErrorBoundary key={activeView} label="ฉากเกม">
         <Suspense
           fallback={
             <div className="min-h-[50dvh] flex items-center justify-center p-6">
@@ -595,9 +598,11 @@ export default function App() {
           />
         )}
         </Suspense>
+        </ChunkErrorBoundary>
       </main>
 
       {skillTreeModalOpen && savedCharacter && (
+        <ChunkErrorBoundary label="หน้า Skill Tree">
         <Suspense
           fallback={
             <div className="fixed inset-0 z-50 bg-[#070914]/86 flex items-center justify-center p-4">
@@ -622,6 +627,7 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {activeView !== 'pixel-world' &&

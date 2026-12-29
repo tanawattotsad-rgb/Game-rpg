@@ -15,7 +15,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import {lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {findNearestMonsterSpawn} from '../../data/combatData';
 import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
@@ -106,9 +106,11 @@ import {NpcDialogueBox} from './NpcDialogueBox';
 import {PlayerStatusPanel, SmoothVitalBar} from './PlayerStatusPanel';
 import {QuickMenu} from './QuickMenu';
 import {VirtualControls} from './VirtualControls';
+import {ChunkErrorBoundary} from '../ChunkErrorBoundary';
+import {lazyWithRetry} from '../../utils/lazyWithRetry';
 import {WorldMap, type WorldMapHandle, type WorldRewardPopup} from './WorldMap';
 
-const SkillTreeView = lazy(() =>
+const SkillTreeView = lazyWithRetry(() =>
   import('../skill/SkillTreeView').then((m) => ({
     default: m.SkillTreeView,
   })),
@@ -2202,6 +2204,7 @@ export function GameWorld({
 
       {/* Phase 7.1: Skill Tree Modal (Lazy-loaded) */}
       {skillTreeOpen && (
+        <ChunkErrorBoundary label="หน้า Skill Tree">
         <Suspense
           fallback={
             <div className="fixed inset-0 z-50 bg-[#070914]/86 flex items-center justify-center p-4">
@@ -2246,6 +2249,7 @@ export function GameWorld({
             }}
           />
         </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {/* Monster Battle Zones Encounter Selector Modal */}

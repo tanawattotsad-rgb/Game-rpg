@@ -13,6 +13,7 @@ import {useEffect, useState} from 'react';
 import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
 import {evaluateAllQuests, STARTER_QUESTS} from '../../data/questData';
+import {computeSkillTreePassiveBonuses} from '../../data/skillTreeData';
 import {canOccupyPosition, INITIAL_WORLD_POSITION} from '../../data/worldMapData';
 import type {
   LearningProgressData,
@@ -34,12 +35,14 @@ import {
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadCraftingSaveState,
   loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
   loadQuestSaveState,
   loadQuizSaveState,
   loadShopSaveState,
+  loadSkillTreeSaveState,
   loadWorldSaveState,
   saveWorldSaveState,
   syncQuestRewardsToInventory,
@@ -173,6 +176,7 @@ export function QuestBoardView({
     shopSave,
     combatSave,
     enhancementSave,
+    loadCraftingSaveState(character),
   );
 
   const classInfo =
@@ -284,11 +288,16 @@ export function QuestBoardView({
     const isRareItem = rarity === 'Rare' || rarity === 'Epic';
 
     if (nextProg.level > prevProg.level) {
+      const skillBonuses = computeSkillTreePassiveBonuses(
+        character.classId,
+        loadSkillTreeSaveState(character).ranksBySkillId,
+      );
       const nextEff = computeEffectiveCharacterStats(
         character.classId,
         nextCombinedXp,
         syncedInv.nextInventory.equipped,
         syncedInv.nextInventory.items,
+        skillBonuses,
       );
       const healedWorld: WorldSaveData = {
         ...worldSave,
@@ -422,11 +431,16 @@ export function QuestBoardView({
     );
 
     if (nextProg.level > prevProg.level) {
+      const skillBonuses = computeSkillTreePassiveBonuses(
+        character.classId,
+        loadSkillTreeSaveState(character).ranksBySkillId,
+      );
       const nextEff = computeEffectiveCharacterStats(
         character.classId,
         nextCombinedXp,
         syncedInv.nextInventory.equipped,
         syncedInv.nextInventory.items,
+        skillBonuses,
       );
       const healedWorld: WorldSaveData = {
         ...worldSave,

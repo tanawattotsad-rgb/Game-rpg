@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -365,13 +366,76 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
     };
   }, []);
 
-  // Gentle shared ambient timer for flowing river (3 frames) & world monster idle sheets
+  // Gentle shared ambient timer for flowing river (3 frames) & world monster idle sheets.
+  // Pauses automatically when browser tab is hidden to save mobile CPU/battery.
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       setAmbientTick((prev) => prev + 1);
     }, 480);
     return () => window.clearInterval(timer);
   }, []);
+
+  const waterTileCoords = useMemo(() => {
+    const coords: Array<{colIdx: number; rowIdx: number; variant: 0 | 1 | 2 | 3}> = [];
+    for (let rowIdx = 0; rowIdx < mapDef.grid.length; rowIdx++) {
+      const row = mapDef.grid[rowIdx];
+      for (let colIdx = 0; colIdx < row.length; colIdx++) {
+        if (row[colIdx] === 'water') {
+          coords.push({
+            colIdx,
+            rowIdx,
+            variant: ((colIdx * 7 + rowIdx * 13) % 4) as 0 | 1 | 2 | 3,
+          });
+        }
+      }
+    }
+    return coords;
+  }, [mapDef]);
+
+  const staticGridElement = useMemo(
+    () => (
+      <div
+        className="relative grid"
+        style={{
+          gridTemplateColumns: `repeat(${mapDef.cols}, ${TILE_PIXEL_SIZE}px)`,
+          gridTemplateRows: `repeat(${mapDef.rows}, ${TILE_PIXEL_SIZE}px)`,
+          zIndex: 1,
+          filter:
+            mapDef.id === 'emerald_sanctum'
+              ? 'brightness(0.74) saturate(0.92) hue-rotate(12deg) contrast(1.08)'
+              : undefined,
+        }}
+      >
+        {mapDef.grid.map((row, rowIdx) =>
+          row.map((tileType, colIdx) => {
+            const variant = ((colIdx * 7 + rowIdx * 13) % 4) as 0 | 1 | 2 | 3;
+            return (
+              <WorldTileCell
+                key={`${colIdx}-${rowIdx}`}
+                type={tileType}
+                waterFrame={0}
+                variant={variant}
+              />
+            );
+          }),
+        )}
+      </div>
+    ),
+    [mapDef],
+  );
+
+  const staticDepthOverlaysElement = useMemo(
+    () => (
+      <>
+        <WorldGroundShadows mapId={mapDef.id} />
+        <WorldRoofAccents mapId={mapDef.id} />
+        <WorldElevatedTrees mapId={mapDef.id} />
+        <WorldDecorPropsLayer mapId={mapDef.id} />
+      </>
+    ),
+    [mapDef.id],
+  );
 
   return (
     <div
@@ -396,41 +460,45 @@ export const WorldMap = forwardRef<WorldMapHandle, WorldMapProps>(function World
           zIndex: 1,
         }}
       >
-        {/* Layer 1: Dynamic High-Detail Pixel Tile Grid */}
-        <div
-          className="relative grid"
-          style={{
-            gridTemplateColumns: `repeat(${mapDef.cols}, ${TILE_PIXEL_SIZE}px)`,
-            gridTemplateRows: `repeat(${mapDef.rows}, ${TILE_PIXEL_SIZE}px)`,
-            zIndex: 1,
-            filter:
-              mapDef.id === 'emerald_sanctum'
-                ? 'brightness(0.74) saturate(0.92) hue-rotate(12deg) contrast(1.08)'
-                : undefined,
-          }}
-        >
-          {mapDef.grid.map((row, rowIdx) =>
-            row.map((tileType, colIdx) => {
-              const variant = ((colIdx * 7 + rowIdx * 13) % 4) as 0 | 1 | 2 | 3;
-              return (
+        {/* Layer 1: Memoized Static High-Detail Pixel Tile Grid (built once per map) */}
+        {staticGridElement}
+
+        {/* Layer 1.1: Animated Water Cells Only (avoids re-rendering all static tiles every 480ms) */}
+        {waterTileCoords.length > 0 && waterFrame !== 0 && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              zIndex: 1,
+              filter:
+                mapDef.id === 'emerald_sanctum'
+                  ? 'brightness(0.74) saturate(0.92) hue-rotate(12deg) contrast(1.08)'
+                  : undefined,
+            }}
+          >
+            {waterTileCoords.map((w) => (
+              <div
+                key={`w-${w.colIdx}-${w.rowIdx}`}
+                className="absolute"
+                style={{
+                  left: `${w.colIdx * TILE_PIXEL_SIZE}px`,
+                  top: `${w.rowIdx * TILE_PIXEL_SIZE}px`,
+                  width: `${TILE_PIXEL_SIZE}px`,
+                  height: `${TILE_PIXEL_SIZE}px`,
+                }}
+              >
                 <WorldTileCell
-                  key={`${colIdx}-${rowIdx}`}
-                  type={tileType}
-                  waterFrame={tileType === 'water' ? waterFrame : 0}
-                  variant={variant}
+                  type="water"
+                  waterFrame={waterFrame}
+                  variant={w.variant}
                 />
-              );
-            }),
-          )}
-        </div>
+              </div>
+            ))}
+          </div>
+        )}
 
-        {/* Layer 1.5: Precomputed Directional 2.5D Pixel Shadows & Zone Light Pools */}
-        <WorldGroundShadows mapId={mapDef.id} />
-
-        {/* Layer 2: 2.5D Raised Gables, Chimneys, Elevated Tree Crowns & Decorative Props */}
-        <WorldRoofAccents mapId={mapDef.id} />
-        <WorldElevatedTrees mapId={mapDef.id} />
-        <WorldDecorPropsLayer mapId={mapDef.id} />
+        {/* Layer 1.5 & 2: Memoized Static Shadows, Gables, Tree Crowns & Decorative Props */}
+        {staticDepthOverlaysElement}
 
         {/* Crisp Map Landmark Labels (above canopies/roofs inside isolated map stack) */}
         {mapDef.id === 'starter_village' && (

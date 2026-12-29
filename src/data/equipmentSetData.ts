@@ -1,7 +1,14 @@
+import {
+  getItemDefinition,
+  isItemCompatibleWithClass,
+  isItemCompatibleWithSlot,
+} from './itemData';
 import type {
   ActiveEquipmentSetSummary,
+  CharacterClassId,
   ComputedSetBonusResult,
   EquipmentSetDefinition,
+  EquipmentSlotId,
   EquippedGearMap,
   ItemStatBonuses,
 } from '../types/rpg';
@@ -105,6 +112,7 @@ export function getEquipmentSetsForItem(itemId: string): EquipmentSetDefinition[
  */
 export function computeEquipmentSetBonuses(
   equipped?: EquippedGearMap | null,
+  classId?: CharacterClassId,
 ): ComputedSetBonusResult {
   const totalBonus: ItemStatBonuses = {hp: 0, mp: 0, atk: 0, def: 0};
   if (!equipped || typeof equipped !== 'object') {
@@ -112,10 +120,13 @@ export function computeEquipmentSetBonuses(
   }
 
   const uniqueEquippedIds = new Set<string>();
-  for (const val of Object.values(equipped)) {
-    if (typeof val === 'string' && val.trim()) {
-      uniqueEquippedIds.add(val);
-    }
+  for (const [slotKey, val] of Object.entries(equipped)) {
+    if (typeof val !== 'string' || !val.trim()) continue;
+    const itemDef = getItemDefinition(val);
+    if (!itemDef) continue;
+    if (!isItemCompatibleWithSlot(itemDef, slotKey as EquipmentSlotId)) continue;
+    if (classId && !isItemCompatibleWithClass(itemDef, classId)) continue;
+    uniqueEquippedIds.add(val);
   }
 
   const activeSets: ActiveEquipmentSetSummary[] = [];

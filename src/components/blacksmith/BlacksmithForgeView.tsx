@@ -34,6 +34,7 @@ import {
   RARITY_STYLES,
 } from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
+import {computeSkillTreePassiveBonuses} from '../../data/skillTreeData';
 import {canOccupyPosition, INITIAL_WORLD_POSITION} from '../../data/worldMapData';
 import type {
   CombatSaveData,
@@ -52,6 +53,7 @@ import {computeEffectiveCharacterStats} from '../../utils/characterProgression';
 import {
   computePlayerGold,
   enhanceEquipmentItemAndSave,
+  loadSkillTreeSaveState,
   loadUnifiedPlayerSnapshot,
   saveWorldSaveState,
 } from '../../utils/storage';
@@ -174,6 +176,15 @@ export function BlacksmithForgeView({
     craftingSave,
   );
 
+  const skillTreePassiveBonuses = useMemo(
+    () =>
+      computeSkillTreePassiveBonuses(
+        character.classId,
+        loadSkillTreeSaveState(character).ranksBySkillId,
+      ),
+    [character],
+  );
+
   const effectiveStats = useMemo(
     () =>
       computeEffectiveCharacterStats(
@@ -181,8 +192,15 @@ export function BlacksmithForgeView({
         totalCombinedXp,
         inventorySave.equipped,
         inventorySave.items,
+        skillTreePassiveBonuses,
       ),
-    [character.classId, totalCombinedXp, inventorySave.equipped, inventorySave.items],
+    [
+      character.classId,
+      totalCombinedXp,
+      inventorySave.equipped,
+      inventorySave.items,
+      skillTreePassiveBonuses,
+    ],
   );
 
   const stoneOwnedQty =
@@ -327,6 +345,7 @@ export function BlacksmithForgeView({
           totalCombinedXp,
           result.nextInventory.equipped,
           result.nextInventory.items,
+          skillTreePassiveBonuses,
         );
         const savedWorld = saveWorldSaveState({
           ...worldSave,

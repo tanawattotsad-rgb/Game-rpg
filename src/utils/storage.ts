@@ -64,9 +64,11 @@ import {
   MAX_ENHANCEMENT_LEVEL,
 } from '../data/enhancementData';
 import {
+  computeInventoryBagMetrics,
   getEquipmentSlotMeta,
   getItemDefinition,
   getStarterInventoryEntriesForClass,
+  INVENTORY_BAG_CAPACITY,
   INVENTORY_CATEGORY_TABS,
   INVENTORY_SORT_OPTIONS,
   isItemCompatibleWithClass,
@@ -1820,6 +1822,34 @@ function mergeInventoryStacks(
   return Array.from(map.values());
 }
 
+function readSkillTreePassiveBonusesFromStorage(
+  character: SavedCharacterRecord,
+): {hp: number; mp: number; atk: number; def: number} | undefined {
+  try {
+    if (typeof window === 'undefined') return undefined;
+    const raw = window.localStorage.getItem(SKILL_TREE_SAVE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Partial<SkillTreeSaveData> | null;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.version !== 1 ||
+      parsed.characterId !== character.characterId ||
+      parsed.classId !== character.classId ||
+      parsed.callsign !== character.callsign
+    ) {
+      return undefined;
+    }
+    const cleanRanks = sanitizeSkillRanksForClass(
+      character.classId,
+      parsed.ranksBySkillId,
+    );
+    return computeSkillTreePassiveBonuses(character.classId, cleanRanks);
+  } catch {
+    return undefined;
+  }
+}
+
 export function createDefaultInventorySave(
   character: SavedCharacterRecord,
   totalXp: number = character.xp,
@@ -1835,10 +1865,13 @@ export function createDefaultInventorySave(
   }));
 
   const equipped: EquippedGearMap = {...EMPTY_EQUIPPED_GEAR};
+  const skillBonuses = readSkillTreePassiveBonusesFromStorage(character);
   const effective = computeEffectiveCharacterStats(
     character.classId,
     totalXp,
     equipped,
+    undefined,
+    skillBonuses,
   );
 
   return {
@@ -1903,12 +1936,14 @@ function sanitizeInventorySave(
       )
     : [];
 
-  // Recompute base + equipped bonuses (including enhancement levels) deterministically on every load/save
+  // Recompute base + equipped bonuses (including enhancement levels) + Skill Tree passives deterministically on every load/save
+  const skillBonuses = readSkillTreePassiveBonusesFromStorage(character);
   const effective = computeEffectiveCharacterStats(
     character.classId,
     totalXp,
     cleanEquipped,
     cleanItems,
+    skillBonuses,
   );
 
   return {
@@ -2642,29 +2677,9 @@ export function computePlayerGold(
   const enhancementGoldSpent = safeNonNegativeXp(
     enhancementSave?.totalGoldSpentOnEnhancement ?? 0,
   );
-  let craftingGoldSpent = safeNonNegativeXp(
+  const craftingGoldSpent = safeNonNegativeXp(
     craftingSave?.totalGoldSpentOnCrafting ?? 0,
   );
-  if (craftingSave === undefined && typeof window !== 'undefined') {
-    try {
-      const raw = window.localStorage.getItem(CRAFTING_SAVE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<CraftingSaveData>;
-        if (
-          parsed &&
-          parsed.characterId === questSave?.characterId &&
-          parsed.classId === questSave?.classId &&
-          parsed.callsign === questSave?.callsign
-        ) {
-          craftingGoldSpent = safeNonNegativeXp(
-            parsed.totalGoldSpentOnCrafting ?? 0,
-          );
-        }
-      }
-    } catch {
-      // Ignore storage error
-    }
-  }
   const questGold = safeNonNegativeXp(questSave?.goldCoins ?? 0);
   const salesGold = safeNonNegativeXp(shopSave?.totalGoldEarnedFromSales ?? 0);
   const purchasesGold = safeNonNegativeXp(shopSave?.totalGoldSpentOnPurchases ?? 0);
@@ -2697,6 +2712,7 @@ export function buyShopItemAndSave(
     currentShopSave,
     combatSave,
     activeEnhancementSave,
+    loadCraftingSaveState(character),
   );
 
   if (
@@ -2854,6 +2870,7 @@ export function sellShopItemAndSave(
     currentShopSave,
     combatSave,
     activeEnhancementSave,
+    loadCraftingSaveState(character),
   );
 
   if (
@@ -3388,6 +3405,7 @@ export function recordBattleOutcomeAndSave(params: {
         shopSave,
         currentCombatSave,
         enhancementSave,
+        loadCraftingSaveState(character),
       ),
     };
   }
@@ -3586,6 +3604,7 @@ export function recordBattleOutcomeAndSave(params: {
       shopSave,
       nextCombatSave,
       enhancementSave,
+      loadCraftingSaveState(character),
     ),
     dungeonClearedId,
     dungeonNameThai,
@@ -3828,6 +3847,7 @@ export function enhanceEquipmentItemAndSave(params: {
     shopSave,
     combatSave,
     currentEnhancementSave,
+    loadCraftingSaveState(character),
   );
 
   if (
@@ -4044,6 +4064,7 @@ export function enhanceEquipmentItemAndSave(params: {
     shopSave,
     combatSave,
     nextEnhancementSave,
+    loadCraftingSaveState(character),
   );
 
   const displayNameAfter = formatEnhancedItemName(itemDef.nameThai, newLevel);
@@ -4495,10 +4516,29 @@ export function craftRecipeAndSave(params: {
     });
   }
 
+  const projectedItems = Array.from(nextItemsMap.values());
+  if (!outputExisting) {
+    const projectedMetrics = computeInventoryBagMetrics(
+      projectedItems,
+      currentInventory.equipped,
+      INVENTORY_BAG_CAPACITY,
+    );
+    if (projectedMetrics.usedSlots > INVENTORY_BAG_CAPACITY) {
+      return {
+        ok: false,
+        reason: 'bag_full',
+        message: `กระเป๋าเต็ม (${INVENTORY_BAG_CAPACITY}/${INVENTORY_BAG_CAPACITY} ช่อง) กรุณาเคลียร์ช่องว่างก่อนคราฟต์ไอเทมใหม่`,
+        nextCraftingSave: currentCraftingSave,
+        nextInventory: currentInventory,
+        nextGold: currentGold,
+      };
+    }
+  }
+
   const nextInventory = saveInventorySaveState(
     {
       ...currentInventory,
-      items: Array.from(nextItemsMap.values()),
+      items: projectedItems,
     },
     character,
     totalXp,

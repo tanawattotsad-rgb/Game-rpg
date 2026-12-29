@@ -195,7 +195,7 @@ export function computeEffectiveCharacterStats(
       ? Math.max(0, Math.floor(skillTreePassiveBonuses.def ?? 0))
       : 0;
 
-  const setResult = computeEquipmentSetBonuses(equipped);
+  const setResult = computeEquipmentSetBonuses(equipped, classId);
   const setHp = setResult.totalBonus.hp;
   const setMp = setResult.totalBonus.mp;
   const setAtk = setResult.totalBonus.atk;

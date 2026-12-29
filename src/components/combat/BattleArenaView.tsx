@@ -56,6 +56,7 @@ import {
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadCraftingSaveState,
   loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
@@ -286,7 +287,13 @@ export function BattleArenaView({
 
   const maxHeroHp = effectiveStats.totals.maxHp;
   const maxHeroMp = effectiveStats.totals.maxMp;
-  const playerGold = computePlayerGold(questSave, shopSave, combatSave, enhancementSave);
+  const playerGold = computePlayerGold(
+    questSave,
+    shopSave,
+    combatSave,
+    enhancementSave,
+    loadCraftingSaveState(character),
+  );
 
   // Live Action RPG State
   const [battleId, setBattleId] = useState<string>(() => createFreshBattleId(monster.id));

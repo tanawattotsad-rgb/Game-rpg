@@ -71,6 +71,7 @@ import {
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadCraftingSaveState,
   loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
@@ -1380,6 +1381,7 @@ export function GameWorld({
     shopSave,
     combatSave,
     enhancementSave,
+    loadCraftingSaveState(character),
   );
 
   const stopMovementInputs = () => {

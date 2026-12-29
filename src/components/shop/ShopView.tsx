@@ -49,6 +49,7 @@ import {
   computeCombinedCharacterXp,
   computePlayerGold,
   loadCombatSaveState,
+  loadCraftingSaveState,
   loadEnhancementSaveState,
   loadInventorySaveState,
   loadLearningProgress,
@@ -237,6 +238,7 @@ export function ShopView({
     shopSave,
     combatSave,
     enhancementSave,
+    loadCraftingSaveState(character),
   );
   const equippedSet = new Set(
     Object.values(inventorySave.equipped).filter((id): id is string => Boolean(id)),

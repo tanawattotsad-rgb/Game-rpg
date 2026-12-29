@@ -79,6 +79,10 @@ export function CharacterStatusModal({
   const skillBonusMp = computedTotals?.skillBonusMp ?? 0;
   const skillBonusAtk = computedTotals?.skillBonusAtk ?? 0;
   const skillBonusDef = computedTotals?.skillBonusDef ?? 0;
+  const setBonusHp = computedTotals?.setBonusHp ?? 0;
+  const setBonusMp = computedTotals?.setBonusMp ?? 0;
+  const setBonusAtk = computedTotals?.setBonusAtk ?? 0;
+  const setBonusDef = computedTotals?.setBonusDef ?? 0;
 
   const hpPct =
     effectiveMaxHp > 0
@@ -232,6 +236,7 @@ export function CharacterStatusModal({
                   พื้นฐาน {progression.maxHp}
                   {bonusHp > 0 && <span className="text-[#2EE59D]"> (+{bonusHp})</span>}
                   {skillBonusHp > 0 && <span className="text-[#F5B82E]"> (+{skillBonusHp} สกิล)</span>}
+                  {setBonusHp > 0 && <span className="text-[#38BDF8]"> (+{setBonusHp} เซต)</span>}
                 </div>
               </div>
 
@@ -247,6 +252,7 @@ export function CharacterStatusModal({
                   พื้นฐาน {progression.maxMp}
                   {bonusMp > 0 && <span className="text-[#2EE59D]"> (+{bonusMp})</span>}
                   {skillBonusMp > 0 && <span className="text-[#F5B82E]"> (+{skillBonusMp} สกิล)</span>}
+                  {setBonusMp > 0 && <span className="text-[#38BDF8]"> (+{setBonusMp} เซต)</span>}
                 </div>
               </div>
 
@@ -262,6 +268,7 @@ export function CharacterStatusModal({
                   พื้นฐาน {progression.atk}
                   {bonusAtk > 0 && <span className="text-[#2EE59D]"> (+{bonusAtk})</span>}
                   {skillBonusAtk > 0 && <span className="text-[#F5B82E]"> (+{skillBonusAtk} สกิล)</span>}
+                  {setBonusAtk > 0 && <span className="text-[#38BDF8]"> (+{setBonusAtk} เซต)</span>}
                 </div>
               </div>
 
@@ -277,6 +284,7 @@ export function CharacterStatusModal({
                   พื้นฐาน {progression.def}
                   {bonusDef > 0 && <span className="text-[#2EE59D]"> (+{bonusDef})</span>}
                   {skillBonusDef > 0 && <span className="text-[#F5B82E]"> (+{skillBonusDef} สกิล)</span>}
+                  {setBonusDef > 0 && <span className="text-[#38BDF8]"> (+{setBonusDef} เซต)</span>}
                 </div>
               </div>
             </div>

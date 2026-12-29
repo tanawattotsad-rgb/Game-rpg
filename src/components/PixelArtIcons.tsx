@@ -128,6 +128,7 @@ interface PixelImageProps {
   className?: string;
   fallbackLabel: string;
   pixelated?: boolean;
+  loading?: 'lazy' | 'eager';
 }
 
 /**
@@ -139,6 +140,7 @@ export function PixelImage({
   className = 'w-full h-full object-cover',
   fallbackLabel,
   pixelated = true,
+  loading,
 }: PixelImageProps) {
   const [hasError, setHasError] = useState(false);
 
@@ -159,6 +161,8 @@ export function PixelImage({
     <img
       src={src}
       alt={alt}
+      decoding="async"
+      loading={loading}
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
       className={`${pixelated ? 'pixel-art ' : ''}${className}`}

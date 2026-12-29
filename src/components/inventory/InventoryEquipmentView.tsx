@@ -15,6 +15,7 @@ import {
 import {useEffect, useState} from 'react';
 import {getItemDefinition} from '../../data/itemData';
 import {CHARACTER_CLASSES} from '../../data/landingData';
+import {computeSkillTreePassiveBonuses} from '../../data/skillTreeData';
 import {canOccupyPosition, INITIAL_WORLD_POSITION} from '../../data/worldMapData';
 import type {
   EquipmentSlotId,
@@ -30,6 +31,7 @@ import {
   computePlayerGold,
   equipInventoryItemAndSave,
   loadCombatSaveState,
+  loadCraftingSaveState,
   loadEnhancementSaveState,
   loadInventorySaveState,
   loadInventoryUiPreferences,
@@ -37,6 +39,7 @@ import {
   loadQuestSaveState,
   loadQuizSaveState,
   loadShopSaveState,
+  loadSkillTreeSaveState,
   loadWorldSaveState,
   saveInventoryUiPreferences,
   saveWorldSaveState,
@@ -180,11 +183,18 @@ export function InventoryEquipmentView({
     }
   }, [character]);
 
+  const craftingSave = loadCraftingSaveState(character);
+  const skillTreePassiveBonuses = computeSkillTreePassiveBonuses(
+    character.classId,
+    loadSkillTreeSaveState(character).ranksBySkillId,
+  );
+
   const playerGold = computePlayerGold(
     questSave,
     shopSave,
     combatSave,
     enhancementSave,
+    craftingSave,
   );
 
   const classInfo =
@@ -196,6 +206,7 @@ export function InventoryEquipmentView({
     totalCombinedXp,
     inventorySave.equipped,
     inventorySave.items,
+    skillTreePassiveBonuses,
   );
 
   const currentHp = Math.min(worldSave.hp, totals.maxHp);
@@ -259,6 +270,7 @@ export function InventoryEquipmentView({
       totalCombinedXp,
       res.nextInventory.equipped,
       res.nextInventory.items,
+      skillTreePassiveBonuses,
     );
     syncWorldVitals(
       currentHp,
@@ -289,6 +301,7 @@ export function InventoryEquipmentView({
       totalCombinedXp,
       res.nextInventory.equipped,
       res.nextInventory.items,
+      skillTreePassiveBonuses,
     );
     syncWorldVitals(
       Math.min(currentHp, nextStats.totals.maxHp),
@@ -674,6 +687,7 @@ export function InventoryEquipmentView({
             ) : (
               <EquipmentSlotsPanel
                 equipped={inventorySave.equipped}
+                classId={character.classId}
                 inventoryItems={inventorySave.items}
                 onInspectItem={(item) => {
                   onPlayClick();

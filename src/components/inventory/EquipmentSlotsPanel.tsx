@@ -15,6 +15,7 @@ import {
   RARITY_STYLES,
 } from '../../data/itemData';
 import type {
+  CharacterClassId,
   EquipmentSlotId,
   EquippedGearMap,
   GameItemDefinition,
@@ -25,6 +26,7 @@ import {ItemPixelSprite} from './ItemPixelSprite';
 
 interface EquipmentSlotsPanelProps {
   equipped: EquippedGearMap;
+  classId?: CharacterClassId;
   inventoryItems?: InventoryStackEntry[];
   onInspectItem: (item: GameItemDefinition) => void;
   onUnequipSlot: (slot: EquipmentSlotId) => void;
@@ -33,13 +35,14 @@ interface EquipmentSlotsPanelProps {
 
 export function EquipmentSlotsPanel({
   equipped,
+  classId,
   inventoryItems,
   onInspectItem,
   onUnequipSlot,
   onSelectEmptySlot,
 }: EquipmentSlotsPanelProps) {
   const equippedCount = EQUIPMENT_SLOTS.filter((slot) => Boolean(equipped[slot.id])).length;
-  const setBonusResult = computeEquipmentSetBonuses(equipped);
+  const setBonusResult = computeEquipmentSetBonuses(equipped, classId);
 
   return (
     <div className="pixel-frame p-3.5 sm:p-5 [@media(orientation:landscape)_and_(max-height:560px)]:p-3 bg-[#12162F] space-y-3">
